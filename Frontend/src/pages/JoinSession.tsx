@@ -4,13 +4,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Users, Loader2 } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useToast } from "@/components/ui/use-toast";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL;
+import { API_BASE_URL, errorMessage } from "@/lib/api";
 
 const JoinSession = () => {
-  const [sessionCode, setSessionCode] = useState("");
+  const [searchParams] = useSearchParams();
+  // The QR code shown by the speaker links to /join?code=123456
+  const [sessionCode, setSessionCode] = useState(() =>
+    (searchParams.get("code") || "").replace(/\D/g, "").slice(0, 6)
+  );
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -20,25 +24,26 @@ const JoinSession = () => {
 
     setIsLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/sessions/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionCode }),
-      });
-
-      const data = await response.json();
+      // Sessions that have not started yet can be joined too: the voting
+      // page keeps the audience in a waiting room until the speaker goes live.
+      const response = await fetch(
+        `${API_BASE_URL}/api/sessions/public/${sessionCode}`
+      );
+      const data = await response.json().catch(() => null);
 
       if (!response.ok) {
-        throw new Error(data.message || 'Failed to join session.');
+        throw new Error(data?.message || 'Failed to join session.');
+      }
+      if (data.status === 'completed') {
+        throw new Error('This session has already ended.');
       }
 
-      navigate(`/session/${data.sessionCode}/voting`);
-
-    } catch (error: any) {
+      navigate(`/session/${sessionCode}/voting`);
+    } catch (error) {
       toast({
         variant: "destructive",
         title: "Could not join session",
-        description: error.message,
+        description: errorMessage(error, 'Failed to join session.'),
       });
     } finally {
       setIsLoading(false);
@@ -66,9 +71,11 @@ const JoinSession = () => {
               <Input
                 id="sessionCode"
                 type="text"
-                placeholder="123ABC"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="123456"
                 value={sessionCode}
-                onChange={(e) => setSessionCode(e.target.value.toUpperCase())}
+                onChange={(e) => setSessionCode(e.target.value.replace(/\D/g, ""))}
                 className="text-center text-lg tracking-widest font-mono"
                 maxLength={6}
                 onKeyDown={(e) => e.key === 'Enter' && handleJoinSession()}

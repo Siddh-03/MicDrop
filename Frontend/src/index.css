@@ -40,7 +40,15 @@
     /* Your original gradients, shadows, and animations are kept */
     --gradient-hero: linear-gradient(135deg, hsl(258 90% 66%) 0%, hsl(266 83% 75%) 50%, hsl(142 76% 67%) 100%);
     --shadow-glow: 0 10px 40px -10px hsl(var(--primary) / 0.3);
-    /* ... (rest of your variables are fine) */
+
+    /* Used by the button, card and tailwind config but were never defined,
+       which left default buttons without a background. */
+    --primary-glow: 266 83% 75%;
+    --gradient-primary: linear-gradient(135deg, hsl(258 90% 60%) 0%, hsl(266 83% 66%) 100%);
+    --gradient-card: linear-gradient(180deg, hsl(0 0% 100%) 0%, hsl(240 10% 98%) 100%);
+    --shadow-card: 0 4px 20px -4px hsl(240 10% 15% / 0.1);
+    --transition-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+    --transition-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
   .dark {
@@ -73,6 +81,9 @@
     --border: 240 5% 20%;
     --input: 240 5% 20%;
     --ring: 266 83% 75%;
+
+    --gradient-card: linear-gradient(180deg, hsl(240 10% 11%) 0%, hsl(240 10% 8%) 100%);
+    --shadow-card: 0 4px 24px -4px hsl(0 0% 0% / 0.5);
   }
 }
 

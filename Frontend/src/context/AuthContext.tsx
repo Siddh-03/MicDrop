@@ -5,9 +5,7 @@ import React, {
   useEffect,
   ReactNode,
 } from "react";
-import Cookies from "js-cookie";
-
-const API_BASE_URL = import.meta.env.VITE_API_URL;
+import { API_BASE_URL } from "@/lib/api";
 
 // TypeScript Interfaces
 interface UserData {
@@ -23,7 +21,8 @@ interface AuthState {
 
 interface AuthContextType {
   authState: AuthState;
-  login: () => void; // Changed: No longer takes an argument
+  // Re-checks the session cookie; resolves to true once the user is signed in.
+  login: () => Promise<boolean>;
   logout: () => Promise<void>;
 }
 
@@ -50,9 +49,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
       const userData = await response.json();
       setAuthState({ status: "authenticated", user: userData });
+      return true;
     } catch (error) {
-      console.warn("User is not authenticated:", (error as Error).message);
       setAuthState({ status: "unauthenticated", user: null });
+      return false;
     }
   };
 
@@ -62,9 +62,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   // The login function now simply triggers a re-verification
-  const login = () => {
-    verifyUser();
-  };
+  const login = () => verifyUser();
 
   // Function to handle user logout
   const logout = async () => {

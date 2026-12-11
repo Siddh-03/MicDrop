@@ -10,7 +10,7 @@ import { ThumbsUp, ThumbsDown, Clock, Users, Star, Loader2, XCircle } from "luci
 import { useParams, useNavigate } from "react-router-dom";
 import { io, Socket } from "socket.io-client";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL;
+import { API_BASE_URL } from "@/lib/api";
 
 type VoteType = "positive" | "negative";
 

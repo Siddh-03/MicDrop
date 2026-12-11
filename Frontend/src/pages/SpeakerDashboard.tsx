@@ -27,7 +27,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { useParams, useNavigate } from "react-router-dom";
 import { io, Socket } from "socket.io-client";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL;
+import { API_BASE_URL } from "@/lib/api";
 
 interface SessionDetails {
   _id: string;
@@ -61,7 +61,9 @@ const SpeakerDashboard = () => {
     totalVotes > 0 ? Math.round((positiveVotes / totalVotes) * 100) : 0;
 
   const engagementMessage =
-    positivePercentage >= 60
+    totalVotes === 0
+      ? "Waiting for the first votes to come in."
+      : positivePercentage >= 60
       ? "🎉 Great job! Your audience is highly engaged."
       : positivePercentage >= 40
       ? "👍 Good engagement. Keep it up!"
@@ -101,12 +103,14 @@ const SpeakerDashboard = () => {
     }
 
     if (!socketRef.current) {
-      socketRef.current = io(API_BASE_URL);
+      // The auth cookie lets the server recognise this socket as the speaker,
+      // so the presenter is not counted as an audience member.
+      socketRef.current = io(API_BASE_URL, { withCredentials: true });
       const socket = socketRef.current;
 
       socket.on("connect", () => {
         console.log("Speaker connected with socket ID:", socket.id);
-        socket.emit("join-session", sessionCode);
+        socket.emit("join-session", sessionCode, { role: "speaker" });
       });
 
       socket.on("disconnect", () => {
@@ -123,8 +127,8 @@ const SpeakerDashboard = () => {
           setNegativeVotes(stats.negative);
 
           const total = stats.positive + stats.negative;
-          const score = total > 0 ? (stats.positive / total) * 100 : 0;
-          setAlertTriggered(score < 40);
+          // Only raise the alert once people have actually voted.
+          setAlertTriggered(total > 0 && (stats.positive / total) * 100 < 40);
         }
       );
     }

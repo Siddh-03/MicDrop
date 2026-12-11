@@ -31,7 +31,8 @@ import {
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL;
+import { API_BASE_URL, errorMessage } from "@/lib/api";
+import { combineDateAndTime, toDateInputValue, toTimeInputValue } from "@/lib/datetime";
 
 // --- INTERFACES ---
 interface UserData {
@@ -46,7 +47,7 @@ interface SessionData {
   sessionCode: string;
   status: "upcoming" | "active" | "completed";
   scheduledFor: string;
-  gracePeriod: string;
+  gracePeriod: number;
 }
 
 const Dashboard = () => {
@@ -71,12 +72,11 @@ const Dashboard = () => {
   const [updatedGracePeriod, setUpdatedGracePeriod] = useState("15");
 
   // --- DERIVED STATE & MEMOS ---
-  const today = new Date().toISOString().split("T")[0];
+  const today = toDateInputValue(new Date());
   const minTime = useMemo(() => {
     const now = new Date();
     now.setMinutes(now.getMinutes() + 1);
-    const currentTime = now.toTimeString().split(" ")[0].substring(0, 5);
-    return updatedDate === today ? currentTime : "";
+    return updatedDate === today ? toTimeInputValue(now) : "";
   }, [updatedDate, today]);
 
   // NEW: Memoized list of sessions to display based on the "View All" state
@@ -145,18 +145,18 @@ const Dashboard = () => {
       }
       setSessions(sessions.filter((session) => session._id !== sessionId));
       toast({ title: "Success", description: "Session deleted." });
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: errorMessage(error),
       });
     }
   };
 
   const handleUpdateSession = async () => {
     if (!editingSession) return;
-    const scheduledFor = new Date(`${updatedDate}T${updatedTime}`);
+    const scheduledFor = combineDateAndTime(updatedDate, updatedTime);
     try {
       const response = await fetch(
         `${API_BASE_URL}/api/sessions/${editingSession._id}`,
@@ -184,11 +184,11 @@ const Dashboard = () => {
       setIsModalOpen(false);
       setEditingSession(null);
       toast({ title: "Success", description: "Session updated." });
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: errorMessage(error),
       });
     }
   };
@@ -199,8 +199,8 @@ const Dashboard = () => {
     setUpdatedTitle(session.title);
     setUpdatedGracePeriod(String(session.gracePeriod ?? "15"));
     const sessionDate = new Date(session.scheduledFor);
-    setUpdatedDate(sessionDate.toISOString().split("T")[0]);
-    setUpdatedTime(sessionDate.toTimeString().split(" ")[0].substring(0, 5));
+    setUpdatedDate(toDateInputValue(sessionDate));
+    setUpdatedTime(toTimeInputValue(sessionDate));
     setIsModalOpen(true);
   };
 

@@ -6,7 +6,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import Navbar from "@/components/Navbar";
 import {
   Mic,
   Users,
@@ -21,7 +20,6 @@ import { Link } from "react-router-dom";
 const Landing = () => {
   return (
     <>
-      {/* <Navbar /> */}
       <div className="min-h-screen bg-gradient-hero relative overflow-hidden">
         {/* Background decoration */}
         <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-transparent to-accent/20" />

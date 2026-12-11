@@ -5,15 +5,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Mail, Lock, User } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/context/AuthContext";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL;
+import { API_BASE_URL, errorMessage } from "@/lib/api";
 
 const Auth = () => {
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+  // /auth/signup opens the sign-up tab, /auth/login the sign-in tab.
+  const activeTab = location.pathname.endsWith("/signup") ? "signup" : "login";
   const { toast } = useToast();
   const { login } = useAuth();
 
@@ -58,18 +61,22 @@ const Auth = () => {
       
       const successData = await response.json();
 
-      // 2. If successful, call login() to trigger the context to re-verify the user
-      login();
+      // Wait until the context has picked up the new session cookie before
+      // moving on, otherwise the protected route bounces back to the login.
+      const signedIn = await login();
+      if (!signedIn) {
+        throw new Error(
+          "Signed in, but your browser blocked the session cookie. Allow third-party cookies for this site and try again."
+        );
+      }
 
-      // 3. Show success toast and redirect
       toast({ title: "Success!", description: successData.message || `${type} successful!` });
       navigate("/dashboard");
-    } catch (error: any) {
-      console.error(`${type} failed:`, error);
+    } catch (error) {
       toast({
         variant: "destructive",
         title: "Uh oh!",
-        description: error.message || "An unexpected error occurred.",
+        description: errorMessage(error, "An unexpected error occurred."),
       });
     } finally {
       setIsLoading(false);
@@ -90,14 +97,25 @@ const Auth = () => {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Tabs defaultValue="login" className="w-full">
+            <Tabs
+              value={activeTab}
+              onValueChange={(tab) => navigate(`/auth/${tab}`, { replace: true })}
+              className="w-full"
+            >
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="login">Sign In</TabsTrigger>
                 <TabsTrigger value="signup">Sign Up</TabsTrigger>
               </TabsList>
 
               {/* Login Form */}
-              <TabsContent value="login" className="space-y-4 mt-6">
+              <TabsContent value="login" className="mt-6">
+                <form
+                  className="space-y-4"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleAuth("login");
+                  }}
+                >
                 <div className="space-y-2">
                   <Label htmlFor="login-email">Email</Label>
                   <div className="relative">
@@ -105,6 +123,8 @@ const Auth = () => {
                     <Input
                       id="login-email"
                       type="email"
+                      autoComplete="email"
+                      required
                       placeholder="speaker@example.com"
                       className="pl-10"
                       value={loginEmail}
@@ -119,6 +139,8 @@ const Auth = () => {
                     <Input
                       id="login-password"
                       type="password"
+                      autoComplete="current-password"
+                      required
                       placeholder="••••••••"
                       className="pl-10"
                       value={loginPassword}
@@ -127,7 +149,7 @@ const Auth = () => {
                   </div>
                 </div>
                 <Button
-                  onClick={() => handleAuth("login")}
+                  type="submit"
                   disabled={isLoading}
                   variant="outline"
                   size="lg"
@@ -135,15 +157,18 @@ const Auth = () => {
                 >
                   {isLoading ? "Signing In..." : "Sign In"}
                 </Button>
-                <div className="text-center">
-                  <a href="#" className="text-sm text-primary hover:underline">
-                    Forgot your password?
-                  </a>
-                </div>
+                </form>
               </TabsContent>
 
               {/* Signup Form */}
-              <TabsContent value="signup" className="space-y-4 mt-6">
+              <TabsContent value="signup" className="mt-6">
+                <form
+                  className="space-y-4"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleAuth("signup");
+                  }}
+                >
                 <div className="space-y-2">
                   <Label htmlFor="signup-username">Username</Label>
                   <div className="relative">
@@ -151,6 +176,8 @@ const Auth = () => {
                     <Input
                       id="signup-username"
                       type="text"
+                      autoComplete="username"
+                      required
                       placeholder="johnspeaker"
                       className="pl-10"
                       value={signupUsername}
@@ -165,6 +192,8 @@ const Auth = () => {
                     <Input
                       id="signup-email"
                       type="email"
+                      autoComplete="email"
+                      required
                       placeholder="speaker@example.com"
                       className="pl-10"
                       value={signupEmail}
@@ -179,6 +208,9 @@ const Auth = () => {
                     <Input
                       id="signup-password"
                       type="password"
+                      autoComplete="new-password"
+                      minLength={6}
+                      required
                       placeholder="••••••••"
                       className="pl-10"
                       value={signupPassword}
@@ -187,7 +219,7 @@ const Auth = () => {
                   </div>
                 </div>
                 <Button
-                  onClick={() => handleAuth("signup")}
+                  type="submit"
                   disabled={isLoading}
                   variant="outline"
                   size="lg"
@@ -195,6 +227,7 @@ const Auth = () => {
                 >
                   {isLoading ? "Creating Account..." : "Create Account"}
                 </Button>
+                </form>
               </TabsContent>
             </Tabs>
           </CardContent>

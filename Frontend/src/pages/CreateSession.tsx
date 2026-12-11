@@ -9,7 +9,8 @@ import { Mic, ArrowLeft, Clock, Settings, CheckCircle, Calendar } from "lucide-r
 import { Link, useNavigate } from "react-router-dom"
 import { useToast } from "@/components/ui/use-toast"
 
-const API_BASE_URL = import.meta.env.VITE_API_URL;
+import { API_BASE_URL, errorMessage } from "@/lib/api";
+import { combineDateAndTime, toDateInputValue, toTimeInputValue } from "@/lib/datetime";
 
 const CreateSession = () => {
   const [sessionTitle, setSessionTitle] = useState("")
@@ -23,17 +24,17 @@ const CreateSession = () => {
   const { toast } = useToast()
 
   // Date/Time validation logic
-  const today = new Date().toISOString().split('T')[0];
   const now = new Date();
+  const today = toDateInputValue(now);
   now.setMinutes(now.getMinutes() + 1);
-  const currentTime = now.toTimeString().split(' ')[0].substring(0, 5);
+  const currentTime = toTimeInputValue(now);
   const minTime = useMemo(() => {
     return sessionDate === today ? currentTime : "";
   }, [sessionDate, today, currentTime]);
 
   const handleCreateSession = async () => {
     setIsCreating(true)
-    const scheduledFor = new Date(`${sessionDate}T${sessionTime}`);
+    const scheduledFor = combineDateAndTime(sessionDate, sessionTime);
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/sessions`, {
@@ -44,7 +45,7 @@ const CreateSession = () => {
         body: JSON.stringify({ 
           title: sessionTitle, 
           scheduledFor: scheduledFor.toISOString(),
-          gracePeriod: gracePeriod 
+          gracePeriod: Number(gracePeriod)
         }),
         credentials: 'include',
       });
@@ -62,7 +63,7 @@ const CreateSession = () => {
       toast({
         variant: "destructive",
         title: "Creation Failed",
-        description: error.message,
+        description: errorMessage(error),
       });
     } finally {
       setIsCreating(false);
