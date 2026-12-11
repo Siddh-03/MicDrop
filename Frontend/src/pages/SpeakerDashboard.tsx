@@ -1,370 +1,606 @@
-import { useEffect, useState, useRef } from "react"; // Import useRef
-import { Button } from "@/components/ui/button";
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { io } from "socket.io-client";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
-import { Badge } from "@/components/ui/badge";
-import { ThemeToggle } from "@/components/theme-toggle";
-import {
-  Mic,
-  Users,
-  Play,
-  QrCode,
-  BarChart3,
   AlertTriangle,
-  TrendingUp,
-  TrendingDown,
-  Square,
+  CalendarDays,
+  ChevronDown,
+  CircleAlert,
+  Flag,
   Loader2,
-  XCircle,
+  LogOut,
+  Play,
+  Square,
+  ThumbsDown,
+  ThumbsUp,
+  Timer,
+  Users,
+  WifiOff,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
-import { useParams, useNavigate } from "react-router-dom";
-import { io, Socket } from "socket.io-client";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import EngagementGauge from "@/components/EngagementGauge";
+import LiveHeader from "@/components/LiveHeader";
+import SessionShare from "@/components/SessionShare";
+import StatusBadge from "@/components/StatusBadge";
+import FeedbackPanel from "@/components/live/FeedbackPanel";
+import { MessageState, PageLoader } from "@/components/PageState";
+import { useNow } from "@/hooks/use-now";
+import { API_BASE_URL, apiFetch, errorMessage } from "@/lib/api";
+import { formatCountdown, formatDateTime } from "@/lib/datetime";
+import {
+  FeedbackSummary,
+  getEngagement,
+  levelTextClass,
+  LiveStats,
+  Session,
+  votingOpensAt,
+} from "@/lib/session";
+import { cn } from "@/lib/utils";
 
-import { API_BASE_URL } from "@/lib/api";
+const EMPTY_STATS: LiveStats = { audience: 0, positive: 0, negative: 0 };
 
-interface SessionDetails {
-  _id: string;
-  title: string;
-  sessionCode: string;
-  status: "upcoming" | "active" | "completed";
-  scheduledFor: string;
-  gracePeriod: number;
+interface JoinAck {
+  ok: boolean;
+  role?: "speaker" | "audience";
 }
 
+const StatTile = ({
+  icon,
+  label,
+  value,
+  detail,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: ReactNode;
+  detail?: string;
+}) => (
+  <div className="surface p-5">
+    <p className="eyebrow flex items-center gap-2 [&_svg]:h-4 [&_svg]:w-4">
+      {icon}
+      {label}
+    </p>
+    <p className="mt-2 font-display text-5xl font-extrabold leading-none tabular-nums">
+      {value}
+    </p>
+    {detail && <p className="mt-2 text-sm text-muted-foreground">{detail}</p>}
+  </div>
+);
+
 const SpeakerDashboard = () => {
-  const { sessionCode } = useParams();
+  const { sessionCode = "" } = useParams<{ sessionCode: string }>();
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  // ✅ Use a ref to hold the socket instance.
-  // This ensures the same socket connection is used across all re-renders.
-  const socketRef = useRef<Socket | null>(null);
-
-  const [session, setSession] = useState<SessionDetails | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [audienceCount, setAudienceCount] = useState(0);
-  const [positiveVotes, setPositiveVotes] = useState(0);
-  const [negativeVotes, setNegativeVotes] = useState(0);
-  const [alertTriggered, setAlertTriggered] = useState(false);
+  const [stats, setStats] = useState<LiveStats>(EMPTY_STATS);
+  const [feedback, setFeedback] = useState<FeedbackSummary | null>(null);
+  const [connected, setConnected] = useState(false);
+  // Until the server confirms this socket as the speaker, assume it is being
+  // counted as one of the audience (older servers always did that).
+  const [countedAsAudience, setCountedAsAudience] = useState(true);
 
-  const totalVotes = positiveVotes + negativeVotes;
-  const positivePercentage =
-    totalVotes > 0 ? Math.round((positiveVotes / totalVotes) * 100) : 0;
+  const [isStarting, setIsStarting] = useState(false);
+  const [isEnding, setIsEnding] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  // Numbers at the moment the session was ended from this screen.
+  const [finalStats, setFinalStats] = useState<LiveStats | null>(null);
 
-  const engagementMessage =
-    totalVotes === 0
-      ? "Waiting for the first votes to come in."
-      : positivePercentage >= 60
-      ? "🎉 Great job! Your audience is highly engaged."
-      : positivePercentage >= 40
-      ? "👍 Good engagement. Keep it up!"
-      : "⚠️ Consider adjusting your approach to re-engage your audience.";
+  const wasAlerting = useRef(false);
 
-  // This useEffect for fetching data is fine, no changes needed.
+  // Load the session.
   useEffect(() => {
-    const fetchSessionData = async () => {
-      try {
-        const response = await fetch(
-          `${API_BASE_URL}/api/sessions/${sessionCode}`,
-          { credentials: "include" }
-        );
-        if (!response.ok) {
-          const data = await response.json();
-          throw new Error(data.message || "Failed to fetch session.");
-        }
-        const data: SessionDetails = await response.json();
-        setSession(data);
-      } catch (err: any) {
-        setError(err.message);
-        toast({
-          variant: "destructive",
-          title: "Error",
-          description: err.message,
-        });
-      } finally {
-        setLoading(false);
-      }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    apiFetch<Session>(`/api/sessions/${sessionCode}`)
+      .then((data) => {
+        if (!cancelled) setSession(data);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(errorMessage(err, "Could not load the session."));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
     };
-    fetchSessionData();
-  }, [sessionCode, toast]);
+  }, [sessionCode]);
 
+  // Live connection. It is opened before the session starts too, so the
+  // speaker can see people arriving in the lobby.
+  const shouldConnect = !!session && session.status !== "completed";
   useEffect(() => {
-    if (session?.status !== "active") {
-      return;
-    }
+    if (!shouldConnect) return;
 
-    if (!socketRef.current) {
-      // The auth cookie lets the server recognise this socket as the speaker,
-      // so the presenter is not counted as an audience member.
-      socketRef.current = io(API_BASE_URL, { withCredentials: true });
-      const socket = socketRef.current;
+    // The auth cookie lets the server recognise this socket as the speaker.
+    const socket = io(API_BASE_URL, { withCredentials: true });
 
-      socket.on("connect", () => {
-        console.log("Speaker connected with socket ID:", socket.id);
-        socket.emit("join-session", sessionCode, { role: "speaker" });
-      });
-
-      socket.on("disconnect", () => {
-        console.log("Speaker disconnected from WebSocket.");
-      });
-
-      socket.on(
-        "update-stats",
-        (stats: { audience: number; positive: number; negative: number }) => {
-          console.log("[Client] Received update-stats event:", stats);
-          // This will now reliably update the state.
-          setAudienceCount(stats.audience);
-          setPositiveVotes(stats.positive);
-          setNegativeVotes(stats.negative);
-
-          const total = stats.positive + stats.negative;
-          // Only raise the alert once people have actually voted.
-          setAlertTriggered(total > 0 && (stats.positive / total) * 100 < 40);
-        }
+    socket.on("connect", () => {
+      setConnected(true);
+      socket.emit(
+        "join-session",
+        sessionCode,
+        { role: "speaker" },
+        (ack: JoinAck) => setCountedAsAudience(ack?.role !== "speaker")
       );
-    }
+    });
+    socket.on("disconnect", () => setConnected(false));
+
+    socket.on("update-stats", (next: LiveStats) => {
+      setStats({
+        audience: Number(next.audience) || 0,
+        positive: Number(next.positive) || 0,
+        negative: Number(next.negative) || 0,
+      });
+    });
+    socket.on("feedback-summary", (summary: FeedbackSummary) =>
+      setFeedback(summary)
+    );
+
+    // Started or ended from another tab or device.
+    socket.on("session-started", (payload?: { startedAt?: string }) => {
+      setSession((prev) =>
+        prev && prev.status === "upcoming"
+          ? {
+              ...prev,
+              status: "active",
+              startedAt: payload?.startedAt ?? new Date().toISOString(),
+            }
+          : prev
+      );
+    });
+    socket.on("session-ended", () => {
+      setSession((prev) => (prev ? { ...prev, status: "completed" } : prev));
+    });
 
     return () => {
-      if (socketRef.current) {
-        console.log("Cleanup: Disconnecting socket.");
-        socketRef.current.disconnect();
-        socketRef.current = null;
-      }
+      socket.disconnect();
+      setConnected(false);
     };
-  }, [session?.status, sessionCode]); 
+  }, [shouldConnect, sessionCode]);
+
+  const isLive = session?.status === "active";
+  const now = useNow(1000, isLive);
+
+  const audience = Math.max(0, stats.audience - (countedAsAudience ? 1 : 0));
+  const totalVotes = stats.positive + stats.negative;
+  const engagement = getEngagement(stats.positive, stats.negative);
+  const isAlerting = isLive && engagement.level === "low";
+
+  // A nudge only the speaker can feel, when the room starts slipping.
+  useEffect(() => {
+    if (isAlerting && !wasAlerting.current && "vibrate" in navigator) {
+      navigator.vibrate([200, 100, 200]);
+    }
+    wasAlerting.current = isAlerting;
+  }, [isAlerting]);
 
   const handleStartSession = async () => {
+    setIsStarting(true);
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/sessions/${sessionCode}/start`,
-        { method: "PATCH", credentials: "include" }
+      const data = await apiFetch<{ session: Session }>(
+        `/api/sessions/${sessionCode}/start`,
+        { method: "PATCH" }
       );
-      if (!response.ok) throw new Error("Failed to start session.");
-      const data = await response.json();
-      setSession(data.session);
-      toast({ title: "Session is now live!" });
-    } catch (err: any) {
+      // Older servers do not record when the session started.
+      setSession({
+        ...data.session,
+        startedAt: data.session.startedAt ?? new Date().toISOString(),
+      });
+      toast({ title: "You're live", description: "The audience can see it too." });
+    } catch (err) {
       toast({
         variant: "destructive",
-        title: "Error",
-        description: err.message,
+        title: "Could not start the session",
+        description: errorMessage(err),
       });
+    } finally {
+      setIsStarting(false);
     }
   };
 
   const handleEndSession = async () => {
-    if (!window.confirm("End this session? This action is final.")) return;
+    setIsEnding(true);
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/sessions/${sessionCode}/end`,
-        { method: "PATCH", credentials: "include" }
+      const data = await apiFetch<{ session: Session }>(
+        `/api/sessions/${sessionCode}/end`,
+        { method: "PATCH" }
       );
-      if (!response.ok) throw new Error("Failed to end session.");
-      const data = await response.json();
+      setFinalStats({ ...stats, audience });
       setSession(data.session);
-      toast({ title: "Session has ended." });
-    } catch (err: any) {
+      setConfirmEnd(false);
+    } catch (err) {
       toast({
         variant: "destructive",
-        title: "Error",
-        description: err.message,
+        title: "Could not end the session",
+        description: errorMessage(err),
       });
+    } finally {
+      setIsEnding(false);
     }
-  };
-
-  const generateQRCodeUrl = () => {
-    const joinUrl = `${window.location.origin}/join?code=${sessionCode}`;
-    return `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-      joinUrl
-    )}`;
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        Loading...
-      </div>
+      <>
+        <LiveHeader homePath="/dashboard" />
+        <PageLoader label="Loading your session..." />
+      </>
     );
   }
 
   if (error || !session) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        Error: {error || "Could not load session"}
-      </div>
+      <>
+        <LiveHeader homePath="/dashboard" />
+        <MessageState
+          tone="error"
+          icon={<CircleAlert />}
+          title="We couldn't open this session"
+          description={error || "The session could not be loaded."}
+        >
+          <Button asChild>
+            <Link to="/dashboard">Back to dashboard</Link>
+          </Button>
+        </MessageState>
+      </>
     );
   }
 
+  const opensAt = votingOpensAt(session);
+  const graceSecondsLeft =
+    opensAt === null ? 0 : Math.max(0, Math.ceil((opensAt - now) / 1000));
+  const inGrace = isLive && graceSecondsLeft > 0;
+  const elapsedSeconds =
+    isLive && session.startedAt
+      ? Math.max(0, (now - new Date(session.startedAt).getTime()) / 1000)
+      : null;
+  const participation =
+    audience > 0 ? Math.min(100, Math.round((totalVotes / audience) * 100)) : null;
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-muted/30 to-primary/10">
-      <main className="max-w-4xl mx-auto p-6">
+    <div className="spotlight min-h-screen bg-background">
+      <LiveHeader homePath="/dashboard" title={session.title}>
+        <StatusBadge status={session.status} />
+        {elapsedSeconds !== null && (
+          <span
+            className="hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums sm:inline-flex"
+            aria-label="Time since the session started"
+          >
+            <Timer className="h-3.5 w-3.5" />
+            {formatCountdown(elapsedSeconds)}
+          </span>
+        )}
+        <Button asChild variant="ghost" size="sm">
+          <Link to="/dashboard">
+            <LogOut />
+            <span className="hidden sm:inline">Exit</span>
+          </Link>
+        </Button>
+      </LiveHeader>
+
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
+        {!connected && session.status !== "completed" && (
+          <p
+            role="status"
+            className="mb-6 flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm font-medium text-warning"
+          >
+            <WifiOff className="h-4 w-4 shrink-0" />
+            Reconnecting to the live feed. Numbers may be out of date.
+          </p>
+        )}
+
+        {/* ---------- Before the talk ---------- */}
         {session.status === "upcoming" && (
-          <div className="space-y-8 text-center">
-            <h2 className="text-3xl font-bold">Session is Ready</h2>
-            <p className="text-muted-foreground">Share the code to begin.</p>
-            <div className="grid md:grid-cols-2 gap-8">
-              <Card className="bg-gradient-card border shadow-card">
-                <CardHeader className="text-center">
-                  <CardTitle>Session Code</CardTitle>
-                </CardHeader>
-                <CardContent className="p-6 bg-primary/10 rounded-lg text-5xl font-mono font-bold text-primary tracking-widest">
-                  {sessionCode}
-                </CardContent>
-              </Card>
-              <Card className="bg-gradient-card border shadow-card">
-                <CardHeader className="text-center">
-                  <CardTitle>QR Code</CardTitle>
-                </CardHeader>
-                <CardContent className="flex justify-center">
-                  <img
-                    src={generateQRCodeUrl()}
-                    alt="QR Code"
-                    className="w-40 h-40"
-                  />
-                </CardContent>
-              </Card>
+          <div className="animate-rise text-center">
+            <p className="eyebrow">Ready when you are</p>
+            <h1 className="mt-2 text-4xl font-extrabold sm:text-5xl">
+              {session.title}
+            </h1>
+            <p className="mt-3 inline-flex items-center gap-2 text-muted-foreground">
+              <CalendarDays className="h-4 w-4" />
+              Scheduled for {formatDateTime(session.scheduledFor)}
+            </p>
+
+            <div className="surface mt-8 p-6 sm:p-10">
+              <p className="mb-6 text-lg font-medium">
+                Put this on your first slide so people can join.
+              </p>
+              <SessionShare sessionCode={session.sessionCode} size="stage" />
             </div>
-            <Button
-              onClick={handleStartSession}
-              variant="hero"
-              size="lg"
-              className="px-12 py-6 text-lg"
-            >
-              <Play className="h-5 w-5 mr-2" /> Start Session
-            </Button>
+
+            <div className="mt-8 flex flex-col items-center gap-4">
+              <p
+                className="inline-flex items-center gap-2 text-lg font-medium"
+                aria-live="polite"
+              >
+                <Users className="h-5 w-5 text-primary" />
+                {audience === 0
+                  ? "Nobody in the lobby yet"
+                  : `${audience} ${audience === 1 ? "person" : "people"} waiting in the lobby`}
+              </p>
+              <Button
+                variant="hero"
+                size="xl"
+                onClick={handleStartSession}
+                disabled={isStarting}
+                className="min-w-64"
+              >
+                {isStarting ? <Loader2 className="animate-spin" /> : <Play />}
+                {isStarting ? "Starting..." : "Start session"}
+              </Button>
+              <p className="max-w-md text-sm text-muted-foreground">
+                {session.gracePeriod > 0
+                  ? `Voting opens ${session.gracePeriod} ${
+                      session.gracePeriod === 1 ? "minute" : "minutes"
+                    } after you start. Until then the audience sees a countdown.`
+                  : "Voting opens as soon as you start."}
+              </p>
+            </div>
           </div>
         )}
 
+        {/* ---------- During the talk ---------- */}
         {session.status === "active" && (
-          <div className="space-y-8">
-            {alertTriggered && (
-              <Card className="border-destructive bg-destructive/10">
-                <CardContent className="pt-6 flex gap-3 items-start">
-                  <AlertTriangle className="h-5 w-5 text-destructive mt-1" />
-                  <div>
-                    <h4 className="font-semibold text-destructive">
-                      Engagement Alert
-                    </h4>
-                    <p className="text-sm text-destructive/80">
-                      Engagement dropped below 40%! Consider re-engaging your
-                      audience.
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
+          <div className="space-y-4 sm:space-y-6">
+            {isAlerting && (
+              <div
+                role="alert"
+                className="flex items-start gap-3 rounded-2xl border-2 border-losing bg-losing/10 p-4 animate-alert-flash sm:p-5"
+              >
+                <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-losing" />
+                <div>
+                  <p className="font-display text-xl font-bold text-losing">
+                    You're losing the room
+                  </p>
+                  <p className="text-sm sm:text-base">{engagement.hint}</p>
+                </div>
+              </div>
             )}
 
-            <h2 className="text-3xl font-bold text-center">Session is Live</h2>
-            <p className="text-muted-foreground text-center">
-              Monitoring audience feedback
-            </p>
+            <div className="grid gap-4 sm:gap-6 lg:grid-cols-[1.5fr_1fr]">
+              {/* The one thing to look at */}
+              <section
+                className={cn(
+                  "surface flex flex-col justify-center p-6 text-center sm:p-8",
+                  isAlerting && "border-losing/60"
+                )}
+                aria-live="polite"
+              >
+                {inGrace ? (
+                  <>
+                    <p className="eyebrow">Grace period</p>
+                    <p className="mt-4 font-display text-7xl font-extrabold tabular-nums text-primary sm:text-8xl">
+                      {formatCountdown(graceSecondsLeft)}
+                    </p>
+                    <p className="mt-4 font-display text-2xl font-semibold">
+                      Voting opens soon
+                    </p>
+                    <p className="mt-1 text-muted-foreground">
+                      Find your rhythm. Nobody can vote yet.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="eyebrow">Engagement right now</p>
+                    <EngagementGauge engagement={engagement} className="mt-4" />
+                    <p
+                      className={cn(
+                        "mt-4 font-display text-2xl font-bold sm:text-3xl",
+                        levelTextClass[engagement.level]
+                      )}
+                    >
+                      {engagement.label}
+                    </p>
+                    {!isAlerting && (
+                      <p className="mt-1 text-muted-foreground">
+                        {engagement.hint}
+                      </p>
+                    )}
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between pb-2">
-                  <CardTitle className="text-sm font-medium">
-                    Audience
-                  </CardTitle>
-                  <Users className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{audienceCount}</div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between pb-2">
-                  <CardTitle className="text-sm font-medium">
-                    Engagement Score
-                  </CardTitle>
-                  <BarChart3 className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">
-                    {positivePercentage}%
-                  </div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between pb-2">
-                  <CardTitle className="text-sm font-medium">
-                    Total Votes
-                  </CardTitle>
-                  <QrCode className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{totalVotes}</div>
-                </CardContent>
-              </Card>
+                    <div className="mt-6">
+                      <div
+                        className="flex h-4 overflow-hidden rounded-full bg-muted"
+                        aria-hidden="true"
+                      >
+                        {totalVotes > 0 && (
+                          <>
+                            <div
+                              className="bg-engaged transition-all duration-700"
+                              style={{ width: `${(stats.positive / totalVotes) * 100}%` }}
+                            />
+                            <div
+                              className="bg-losing transition-all duration-700"
+                              style={{ width: `${(stats.negative / totalVotes) * 100}%` }}
+                            />
+                          </>
+                        )}
+                      </div>
+                      <div className="mt-3 flex justify-between gap-4 text-left">
+                        <p className="inline-flex items-center gap-2 font-semibold text-engaged">
+                          <ThumbsUp className="h-5 w-5" />
+                          <span className="font-display text-2xl tabular-nums">
+                            {stats.positive}
+                          </span>
+                          Engaged
+                        </p>
+                        <p className="inline-flex items-center gap-2 font-semibold text-losing">
+                          Losing me
+                          <span className="font-display text-2xl tabular-nums">
+                            {stats.negative}
+                          </span>
+                          <ThumbsDown className="h-5 w-5" />
+                        </p>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </section>
+
+              <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-1">
+                <StatTile
+                  icon={<Users />}
+                  label="In the room"
+                  value={audience}
+                  detail={audience === 1 ? "person connected" : "people connected"}
+                />
+                <StatTile
+                  icon={<Flag />}
+                  label="Votes"
+                  value={totalVotes}
+                  detail={
+                    inGrace
+                      ? "Voting is still locked"
+                      : participation === null
+                      ? "Waiting for the audience"
+                      : `${participation}% of the room has voted`
+                  }
+                />
+              </div>
             </div>
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-center">
-                  Live Engagement Gauge
-                </CardTitle>
-                <CardDescription className="text-center">
-                  Real-time breakdown
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="p-4 bg-green-500/10 rounded-lg text-center">
-                    <TrendingUp className="h-4 w-4 text-green-600 mx-auto" />
-                    <div className="text-2xl">{positiveVotes}</div>
-                    <p className="text-sm text-green-700">Engaged</p>
-                  </div>
-                  <div className="p-4 bg-red-500/10 rounded-lg text-center">
-                    <TrendingDown className="h-4 w-4 text-red-600 mx-auto" />
-                    <div className="text-2xl">{negativeVotes}</div>
-                    <p className="text-sm text-red-700">Losing Me</p>
-                  </div>
-                </div>
-                <Progress value={positivePercentage} className="h-4" />
-                <p className="text-center text-sm text-muted-foreground">
-                  {engagementMessage}
-                </p>
-              </CardContent>
-            </Card>
+            <FeedbackPanel feedback={feedback} />
 
-            <div className="text-center">
-              <Button
-                onClick={handleEndSession}
-                variant="destructive"
-                size="lg"
+            {/* Code and QR for latecomers */}
+            <section className="surface">
+              <button
+                type="button"
+                onClick={() => setShowShare((open) => !open)}
+                aria-expanded={showShare}
+                aria-controls="share-panel"
+                className="flex w-full items-center justify-between gap-4 rounded-2xl p-5 text-left"
               >
-                <Square className="h-5 w-5 mr-2" /> End Session
+                <span>
+                  <span className="block font-display text-lg font-semibold">
+                    Let latecomers in
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    Code{" "}
+                    <span className="code-digits text-foreground">
+                      {session.sessionCode}
+                    </span>
+                  </span>
+                </span>
+                <ChevronDown
+                  className={cn(
+                    "h-5 w-5 shrink-0 transition-transform",
+                    showShare && "rotate-180"
+                  )}
+                />
+              </button>
+              {showShare && (
+                <div id="share-panel" className="border-t p-6">
+                  <SessionShare sessionCode={session.sessionCode} />
+                </div>
+              )}
+            </section>
+
+            <div className="flex justify-center pt-2">
+              <Button
+                variant="outline"
+                size="lg"
+                className="border-losing/50 text-losing hover:bg-losing/10 hover:text-losing"
+                onClick={() => setConfirmEnd(true)}
+              >
+                <Square />
+                End session
               </Button>
             </div>
           </div>
         )}
 
+        {/* ---------- After the talk ---------- */}
         {session.status === "completed" && (
-          <div className="text-center py-16">
-            <Card className="max-w-md mx-auto bg-gradient-card border shadow-card">
-              <CardHeader>
-                <CardTitle className="text-2xl">Session Completed</CardTitle>
-                <CardDescription>
-                  This session has ended. View analytics in Dashboard.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button onClick={() => navigate("/dashboard")}>
-                  Back to Dashboard
-                </Button>
-              </CardContent>
-            </Card>
+          <div className="surface animate-rise">
+            <MessageState
+              icon={<Flag />}
+              title="Session completed"
+              description={`"${session.title}" has ended. The audience has been disconnected.`}
+            >
+              {finalStats && (
+                <dl className="grid w-full grid-cols-3 gap-3 text-center">
+                  {[
+                    {
+                      label: "Final engagement",
+                      value:
+                        getEngagement(finalStats.positive, finalStats.negative)
+                          .percent === null
+                          ? "--"
+                          : `${getEngagement(finalStats.positive, finalStats.negative).percent}%`,
+                    },
+                    {
+                      label: "Votes at the end",
+                      value: finalStats.positive + finalStats.negative,
+                    },
+                    { label: "In the room", value: finalStats.audience },
+                  ].map((item) => (
+                    <div key={item.label} className="rounded-xl bg-muted/60 p-3">
+                      <dd className="font-display text-3xl font-extrabold tabular-nums">
+                        {item.value}
+                      </dd>
+                      <dt className="mt-1 text-xs text-muted-foreground">
+                        {item.label}
+                      </dt>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              <Button onClick={() => navigate("/dashboard")}>
+                Back to dashboard
+              </Button>
+              <Button asChild variant="outline">
+                <Link to="/create-session">New session</Link>
+              </Button>
+            </MessageState>
           </div>
         )}
       </main>
+
+      <AlertDialog
+        open={confirmEnd}
+        onOpenChange={(open) => !isEnding && setConfirmEnd(open)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>End this session?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Voting stops and everyone in the audience is disconnected. A
+              session can't be restarted once it has ended.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isEnding}>Keep going</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={isEnding}
+              onClick={(event) => {
+                event.preventDefault();
+                handleEndSession();
+              }}
+            >
+              {isEnding && <Loader2 className="animate-spin" />}
+              End session
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

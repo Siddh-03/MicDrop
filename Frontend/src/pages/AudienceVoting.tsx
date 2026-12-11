@@ -1,298 +1,548 @@
-import { useState, useEffect, useRef } from "react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Label } from "@/components/ui/label";
-import { useToast } from "@/components/ui/use-toast";
-import { ThumbsUp, ThumbsDown, Clock, Users, Star, Loader2, XCircle } from "lucide-react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import { io, Socket } from "socket.io-client";
+import {
+  Check,
+  CircleAlert,
+  Clock,
+  PartyPopper,
+  ShieldCheck,
+  Star,
+  ThumbsDown,
+  ThumbsUp,
+  WifiOff,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import LiveHeader from "@/components/LiveHeader";
+import { LiveDot } from "@/components/StatusBadge";
+import { MessageState, PageLoader } from "@/components/PageState";
+import { useNow } from "@/hooks/use-now";
+import { API_BASE_URL, ApiError, apiFetch, errorMessage } from "@/lib/api";
+import { formatCountdown, formatDateTime } from "@/lib/datetime";
+import {
+  ISSUE_OPTIONS,
+  PublicSession,
+  VoteType,
+  votingOpensAt,
+} from "@/lib/session";
+import { cn } from "@/lib/utils";
 
-import { API_BASE_URL } from "@/lib/api";
+// How often the page re-checks the session over HTTP. The socket normally
+// delivers start/end instantly; this covers missed events.
+const POLL_INTERVAL_MS = 15000;
 
-type VoteType = "positive" | "negative";
+const storage = {
+  get(key: string) {
+    try {
+      return window.sessionStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  set(key: string, value: string) {
+    try {
+      window.sessionStorage.setItem(key, value);
+    } catch {
+      // Private mode: the vote simply is not remembered across reloads.
+    }
+  },
+};
 
-interface SessionDetails {
-  title: string;
-  status: "upcoming" | "active" | "completed"; // Note: Your backend uses 'upcoming', let's align
-  scheduledFor: string;
-  gracePeriod: number; // in minutes
+// A random id for this browser tab. It carries no personal information and
+// only stops one person's detailed feedback from being counted twice.
+const getVoterId = (sessionCode: string) => {
+  const key = `micdrop-voter-${sessionCode}`;
+  let id = storage.get(key);
+  if (!id) {
+    id =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    storage.set(key, id);
+  }
+  return id;
+};
+
+const buzz = (pattern: number | number[]) => {
+  if ("vibrate" in navigator) navigator.vibrate(pattern);
+};
+
+interface VoteButtonProps {
+  type: VoteType;
+  selected: boolean;
+  dimmed: boolean;
+  onVote: (type: VoteType) => void;
 }
 
+const VoteButton = ({ type, selected, dimmed, onVote }: VoteButtonProps) => {
+  const positive = type === "positive";
+  const Icon = positive ? ThumbsUp : ThumbsDown;
+  return (
+    <button
+      type="button"
+      onClick={() => onVote(type)}
+      aria-pressed={selected}
+      className={cn(
+        "relative flex min-h-[9.5rem] flex-1 select-none flex-col items-center justify-center gap-2 rounded-3xl px-6 py-6 transition-all duration-200 active:scale-[0.97]",
+        "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background",
+        // The button that is not the current vote steps back to an outline,
+        // but stays fully readable and tappable.
+        dimmed
+          ? positive
+            ? "border-2 border-engaged/50 bg-engaged/10 text-engaged"
+            : "border-2 border-losing/50 bg-losing/10 text-losing"
+          : positive
+          ? "bg-engaged text-engaged-foreground"
+          : "bg-losing text-losing-foreground",
+        selected &&
+          (positive
+            ? "ring-4 ring-engaged ring-offset-4 ring-offset-background"
+            : "ring-4 ring-losing ring-offset-4 ring-offset-background")
+      )}
+    >
+      {selected && (
+        <span className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-full bg-black/20 px-2.5 py-1 text-xs font-bold uppercase tracking-wide">
+          <Check className="h-3.5 w-3.5" /> Your vote
+        </span>
+      )}
+      <Icon className="h-11 w-11" aria-hidden="true" />
+      <span className="font-display text-3xl font-extrabold">
+        {positive ? "Engaged" : "Losing me"}
+      </span>
+      <span className="text-sm font-medium opacity-90">
+        {positive ? "I'm following and interested" : "I'm lost, bored or drifting"}
+      </span>
+    </button>
+  );
+};
+
 const AudienceVoting = () => {
-  const { sessionCode } = useParams<{ sessionCode: string }>();
-  const navigate = useNavigate();
-  const { toast } = useToast();
+  const { sessionCode = "" } = useParams<{ sessionCode: string }>();
 
-  // Stable reference to the WebSocket connection
   const socketRef = useRef<Socket | null>(null);
+  const voteRef = useRef<VoteType | null>(null);
+  const needsResync = useRef(false);
+  const loadedRef = useRef(false);
 
-  // State for session data and connection status
-  const [session, setSession] = useState<SessionDetails | null>(null);
-  const [connectionStatus, setConnectionStatus] = useState<'loading' | 'connected' | 'error'>('loading');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  
-  // State for UI interaction
-  const [graceTimeLeft, setGraceTimeLeft] = useState(0);
-  const [currentVote, setCurrentVote] = useState<VoteType | null>(null);
-  const [showFeedbackDialog, setShowFeedbackDialog] = useState(false);
-  
-  // State for the feedback dialog itself
-  const [feedbackType, setFeedbackType] = useState<VoteType | null>(null);
-  const [rating, setRating] = useState<string>("");
-  const [selectedIssues, setSelectedIssues] = useState<string[]>([]);
+  const [session, setSession] = useState<PublicSession | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [connected, setConnected] = useState(false);
 
-  // Main useEffect to fetch data and connect to WebSocket
-  useEffect(() => {
-    // Step 1: Fetch initial session details to validate
-    fetch(`${API_BASE_URL}/api/sessions/public/${sessionCode}`)
-      .then(res => {
-        if (!res.ok) return res.json().then(err => Promise.reject(new Error(err.message || "Session not found.")));
-        return res.json();
-      })
-      .then((data: SessionDetails) => {
-        if (data.status === "completed") {
-          throw new Error("This session has already ended.");
+  const [currentVote, setCurrentVote] = useState<VoteType | null>(() => {
+    const saved = storage.get(`micdrop-vote-${sessionCode}`);
+    return saved === "positive" || saved === "negative" ? saved : null;
+  });
+  const [rating, setRating] = useState<number | null>(null);
+  const [issues, setIssues] = useState<string[]>([]);
+  const [voteRejected, setVoteRejected] = useState(false);
+
+  voteRef.current = currentVote;
+
+  const status = session?.status;
+  const opensAt = session ? votingOpensAt(session) : null;
+  const now = useNow(1000, status === "active" && opensAt !== null && opensAt > 0);
+  const graceSecondsLeft =
+    opensAt === null ? 0 : Math.max(0, Math.ceil((opensAt - now) / 1000));
+  const votingOpen = status === "active" && graceSecondsLeft === 0;
+  const votingOpenRef = useRef(votingOpen);
+  votingOpenRef.current = votingOpen;
+
+  // --- Session info: load once, then keep it fresh ---
+  const refreshSession = useCallback(async () => {
+    try {
+      const data = await apiFetch<PublicSession>(
+        `/api/sessions/public/${sessionCode}`
+      );
+      loadedRef.current = true;
+      setSession((prev) =>
+        // Once a start time is known, keep it: the countdown should not jump
+        // if this device's clock differs from the server's.
+        data.status === "active" && prev?.startedAt
+          ? { ...data, startedAt: prev.startedAt }
+          : data
+      );
+      setErrorText(null);
+    } catch (err) {
+      if (loadedRef.current) {
+        // A session that existed and is now gone was ended by the speaker.
+        // Anything else is a network hiccup: keep what we have.
+        if (err instanceof ApiError && err.status === 404) {
+          setSession((prev) => (prev ? { ...prev, status: "completed" } : prev));
         }
-        setSession(data);
-
-        // Step 2: If session is valid, connect the WebSocket
-        const socket = io(`${API_BASE_URL}`);
-        socketRef.current = socket;
-
-        socket.on('connect', () => {
-          console.log(`[Audience] Connected to WebSocket with ID: ${socket.id}`);
-          setConnectionStatus('connected');
-          socket.emit('join-session', sessionCode);
-        });
-        
-        // Listen for the speaker to start the session
-        socket.on('session-started', () => {
-            console.log('[Audience] Session has started!');
-            setSession(prev => prev ? { ...prev, status: 'active' } : null);
-        });
-
-        // Listen for the speaker to end the session
-        socket.on('session-ended', () => {
-          setErrorMessage("The speaker has ended this session.");
-          setConnectionStatus('error');
-          socket.disconnect();
-        });
-
-        // Set up countdown timer if session is upcoming
-        if (data.status === 'upcoming') {
-            const scheduledTime = new Date(data.scheduledFor).getTime();
-            const gracePeriodMillis = data.gracePeriod * 60 * 1000;
-            const endTime = scheduledTime + gracePeriodMillis;
-            const timeLeft = Math.max(0, Math.round((endTime - Date.now()) / 1000));
-            setGraceTimeLeft(timeLeft);
-        }
-      })
-      .catch(err => {
-        setErrorMessage(err.message);
-        setConnectionStatus('error');
-      });
-
-    // Cleanup on component unmount
-    return () => {
-      if (socketRef.current) {
-        socketRef.current.disconnect();
+      } else if (err instanceof ApiError && err.status === 404) {
+        setErrorText(
+          "We can't find a session with that code. Check the code on the speaker's screen."
+        );
+      } else {
+        setErrorText(errorMessage(err, "Could not load the session."));
       }
-    };
+    } finally {
+      setLoading(false);
+    }
   }, [sessionCode]);
 
-  // 🔹 Grace countdown timer
   useEffect(() => {
-    if (session?.status === "upcoming" && graceTimeLeft > 0) {
-      const timer = setInterval(() => {
-        setGraceTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
-      }, 1000);
-      return () => clearInterval(timer);
-    }
-  }, [session, graceTimeLeft]);
+    refreshSession();
+  }, [refreshSession]);
 
-  // Handle voting and open feedback dialog
-  const handleVote = (vote: VoteType) => {
-    if (socketRef.current?.connected) {
-      // Send the simple vote immediately
-      socketRef.current.emit('submit-vote', { sessionCode, voteType: vote });
-      
-      // Update UI and open dialog for more feedback
-      setCurrentVote(vote);
-      setFeedbackType(vote);
-      setShowFeedbackDialog(true);
-    }
-  };
-  
-  // Handle detailed feedback submission from the dialog
-  const submitFeedback = () => {
-    if (feedbackType === "positive" && !rating) {
-      toast({ variant: "destructive", title: "Please provide a rating" });
-      return;
-    }
-    if (feedbackType === "negative" && selectedIssues.length === 0) {
-      toast({ variant: "destructive", title: "Please select at least one issue" });
-      return;
-    }
+  const isOver = status === "completed";
+  const hasSession = !!session;
 
-    // Send detailed feedback to the server
-    if (socketRef.current?.connected) {
-        socketRef.current.emit('submit-feedback', {
-            sessionCode,
-            feedbackType,
-            details: feedbackType === 'positive' ? { rating } : { issues: selectedIssues }
+  useEffect(() => {
+    if (!hasSession || isOver) return;
+    const timer = setInterval(refreshSession, POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [hasSession, isOver, refreshSession]);
+
+  // --- Live connection ---
+  useEffect(() => {
+    if (!hasSession || isOver) return;
+
+    const socket = io(API_BASE_URL);
+    socketRef.current = socket;
+
+    socket.on("connect", () => {
+      setConnected(true);
+      needsResync.current = true;
+      socket.emit("join-session", sessionCode, {
+        voterId: getVoterId(sessionCode),
+      });
+    });
+    socket.on("disconnect", () => setConnected(false));
+
+    // The first stats update after (re)connecting means the server has put us
+    // in the room: a phone that slept and reconnected re-sends its vote.
+    socket.on("update-stats", () => {
+      if (!needsResync.current) return;
+      needsResync.current = false;
+      if (voteRef.current && votingOpenRef.current) {
+        socket.emit("submit-vote", {
+          sessionCode,
+          voteType: voteRef.current,
         });
+      }
+    });
+
+    socket.on(
+      "session-started",
+      (payload?: { gracePeriod?: number }) => {
+        buzz(60);
+        setSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: "active",
+                // Count down from the moment the event arrived on this device.
+                startedAt: new Date().toISOString(),
+                gracePeriod: payload?.gracePeriod ?? prev.gracePeriod,
+              }
+            : prev
+        );
+      }
+    );
+
+    socket.on("session-ended", () => {
+      setSession((prev) => (prev ? { ...prev, status: "completed" } : prev));
+    });
+
+    // The server says voting is not open (yet): trust it and re-check.
+    socket.on("vote-rejected", () => {
+      setVoteRejected(true);
+      setCurrentVote(null);
+      storage.set(`micdrop-vote-${sessionCode}`, "");
+      refreshSession();
+    });
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+      setConnected(false);
+    };
+  }, [hasSession, isOver, sessionCode, refreshSession]);
+
+  // --- Actions ---
+  const handleVote = (vote: VoteType) => {
+    if (!votingOpen) return;
+    buzz(15);
+    setVoteRejected(false);
+    if (vote !== currentVote) {
+      setCurrentVote(vote);
+      storage.set(`micdrop-vote-${sessionCode}`, vote);
     }
-
-    toast({ title: "Feedback submitted!", description: "Thank you for your input." });
-    setShowFeedbackDialog(false);
-    setRating("");
-    setSelectedIssues([]);
+    // If the connection is down the vote is kept and sent on reconnect.
+    socketRef.current?.emit("submit-vote", { sessionCode, voteType: vote });
   };
 
-  const handleIssueToggle = (issue: string) => {
-    setSelectedIssues((prev) =>
-      prev.includes(issue) ? prev.filter((i) => i !== issue) : [...prev, issue]
-    );
+  const handleRating = (value: number) => {
+    setRating(value);
+    socketRef.current?.emit("submit-feedback", {
+      sessionCode,
+      feedbackType: "positive",
+      details: { rating: String(value) },
+    });
   };
 
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}:${secs.toString().padStart(2, "0")}`;
+  const toggleIssue = (issue: string) => {
+    const next = issues.includes(issue)
+      ? issues.filter((item) => item !== issue)
+      : [...issues, issue];
+    setIssues(next);
+    socketRef.current?.emit("submit-feedback", {
+      sessionCode,
+      feedbackType: "negative",
+      details: { issues: next },
+    });
   };
 
-  // --- RENDER STATES ---
-
-  if (connectionStatus === 'loading') {
+  // --- Render ---
+  if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin" />
-        <p className="ml-4">Loading session...</p>
-      </div>
+      <>
+        <LiveHeader homePath="/" />
+        <PageLoader label="Finding your session..." />
+      </>
     );
   }
 
-  if (connectionStatus === 'error') {
+  if (!session) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Card className="bg-gradient-card border shadow-card text-center">
-          <CardContent className="pt-8 pb-8">
-            <div className="mb-6 p-4 bg-destructive/20 rounded-full w-fit mx-auto">
-              <XCircle className="h-8 w-8 text-destructive" />
-            </div>
-            <h2 className="text-2xl font-bold mb-4">Error</h2>
-            <p className="text-muted-foreground mb-6">{errorMessage}</p>
-            <Button onClick={() => navigate("/join")}>Join Another Session</Button>
-          </CardContent>
-        </Card>
-      </div>
+      <>
+        <LiveHeader homePath="/" />
+        <MessageState
+          tone="error"
+          icon={<CircleAlert />}
+          title="Session not found"
+          description={errorText || "This session could not be loaded."}
+        >
+          <Button asChild size="lg">
+            <Link to="/join">Enter a code</Link>
+          </Button>
+        </MessageState>
+      </>
     );
   }
 
-  const isWaiting = session?.status === "upcoming" && graceTimeLeft > 0;
+  if (isOver) {
+    return (
+      <>
+        <LiveHeader homePath="/" title={session.title} />
+        <MessageState
+          icon={<PartyPopper />}
+          title="That's a wrap"
+          description={`"${session.title}" has ended. Thanks for helping the speaker read the room.`}
+        >
+          <Button asChild size="lg">
+            <Link to="/join">Join another session</Link>
+          </Button>
+        </MessageState>
+      </>
+    );
+  }
+
+  const graceTotalSeconds = Math.max(1, session.gracePeriod * 60);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-muted/30 to-accent/10">
-      <main className="max-w-lg mx-auto px-6 py-8">
-        {isWaiting ? (
-          <Card className="bg-gradient-card border shadow-card text-center">
-            <CardContent className="pt-8 pb-8">
-              <div className="mb-6 p-4 bg-muted/50 rounded-full w-fit mx-auto">
-                <Clock className="h-8 w-8 text-muted-foreground" />
-              </div>
-              <h2 className="text-2xl font-bold mb-2">{session?.title}</h2>
-              <p className="text-muted-foreground mb-6">Session will begin shortly...</p>
-              <div className="space-y-4">
-                <div className="text-3xl font-mono font-bold text-primary">
-                  {formatTime(graceTimeLeft)}
-                </div>
-                {session && <Progress
-                  value={((session.gracePeriod * 60 - graceTimeLeft) / (session.gracePeriod * 60)) * 100}
-                  className="w-full"
-                />}
-              </div>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="space-y-6">
-            <Card className="bg-gradient-card border shadow-card text-center">
-              <CardContent className="pt-6 pb-6">
-                <div className="mb-4 p-3 bg-primary/10 rounded-full w-fit mx-auto">
-                  <Users className="h-6 w-6 text-primary" />
-                </div>
-                <h2 className="text-xl font-bold mb-2">{session?.title} is Live!</h2>
-                <p className="text-muted-foreground text-sm">Provide anonymous real-time feedback</p>
-                {currentVote && (
-                  <div className="mt-4 p-3 bg-muted/30 rounded-lg">
-                    <p className="text-sm">
-                      Your current feedback:{" "}
-                      <span className="font-semibold capitalize">
-                        {currentVote}
-                      </span>
-                    </p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+    <div className="spotlight flex min-h-[100dvh] flex-col bg-background">
+      <LiveHeader homePath="/" title={session.title}>
+        {status === "active" && (
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-losing">
+            <LiveDot /> Live
+          </span>
+        )}
+      </LiveHeader>
 
-            <div className="grid grid-cols-1 gap-4">
-              <Button onClick={() => handleVote("positive")} variant="outline"/* ... your styling ... */ >
-                <ThumbsUp className="h-6 w-6 mr-3" /> Engaged
-              </Button>
-              <Button onClick={() => handleVote("negative")} variant="destructive" /* ... your styling ... */ >
-                <ThumbsDown className="h-6 w-6 mr-3" /> Losing Me
-              </Button>
+      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col px-4 pt-5 pb-safe sm:px-6">
+        {!connected && (
+          <p
+            role="status"
+            className="mb-4 flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm font-medium text-warning"
+          >
+            <WifiOff className="h-4 w-4 shrink-0" />
+            Reconnecting... your vote will be sent as soon as you're back.
+          </p>
+        )}
+
+        {/* ---------- Lobby: the speaker has not started yet ---------- */}
+        {status === "upcoming" && (
+          <div
+            className="flex flex-1 flex-col items-center justify-center py-10 text-center animate-rise"
+            aria-live="polite"
+          >
+            <div className="grid h-16 w-16 place-items-center rounded-2xl bg-primary/15 text-primary">
+              <Clock className="h-8 w-8" />
+            </div>
+            <p className="eyebrow mt-6">You're in</p>
+            <h1 className="mt-2 text-3xl font-extrabold sm:text-4xl">
+              {session.title}
+            </h1>
+            <p className="mt-3 text-lg text-muted-foreground">
+              Waiting for the speaker to start.
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Scheduled for {formatDateTime(session.scheduledFor)}
+            </p>
+            <div className="mt-8 flex gap-2" aria-hidden="true">
+              {[0, 1, 2].map((dot) => (
+                <span
+                  key={dot}
+                  className="h-2.5 w-2.5 animate-bounce rounded-full bg-primary"
+                  style={{ animationDelay: `${dot * 150}ms` }}
+                />
+              ))}
+            </div>
+            <p className="mt-8 max-w-xs text-sm text-muted-foreground">
+              Keep this page open. The voting buttons appear here on their own.
+            </p>
+          </div>
+        )}
+
+        {/* ---------- Grace period: live, voting still locked ---------- */}
+        {status === "active" && !votingOpen && (
+          <div
+            className="flex flex-1 flex-col items-center justify-center py-10 text-center animate-rise"
+            role="timer"
+            aria-live="off"
+          >
+            <p className="eyebrow">The talk has started</p>
+            <h1 className="mt-2 text-2xl font-bold sm:text-3xl">
+              Voting opens in
+            </h1>
+            <p className="mt-4 font-display text-7xl font-extrabold tabular-nums text-primary sm:text-8xl">
+              {formatCountdown(graceSecondsLeft)}
+            </p>
+            <div className="mt-6 h-2 w-full max-w-xs overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-1000 ease-linear"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    ((graceTotalSeconds - graceSecondsLeft) / graceTotalSeconds) * 100
+                  )}%`,
+                }}
+              />
+            </div>
+            <p className="mt-6 max-w-xs text-muted-foreground">
+              Every speaker gets a few minutes to warm up. Listen in, the
+              buttons unlock by themselves.
+            </p>
+          </div>
+        )}
+
+        {/* ---------- Voting ---------- */}
+        {votingOpen && (
+          <div className="flex flex-1 flex-col animate-rise">
+            <div className="mb-4 text-center">
+              <h1 className="text-2xl font-extrabold sm:text-3xl">
+                How is it going right now?
+              </h1>
+              <p className="mt-1 text-sm text-muted-foreground" aria-live="polite">
+                {voteRejected
+                  ? "Voting isn't open just yet. Give it a moment and tap again."
+                  : currentVote
+                  ? "Got it. Tap the other button any time your mind changes."
+                  : "Tap one. You can change it as often as you like."}
+              </p>
+            </div>
+
+            <div className="flex flex-1 flex-col gap-4 sm:flex-row">
+              <VoteButton
+                type="positive"
+                selected={currentVote === "positive"}
+                dimmed={currentVote === "negative"}
+                onVote={handleVote}
+              />
+              <VoteButton
+                type="negative"
+                selected={currentVote === "negative"}
+                dimmed={currentVote === "positive"}
+                onVote={handleVote}
+              />
+            </div>
+
+            {/* Optional detail, one tap each. Nothing to submit. */}
+            <div className="mt-5 min-h-[8.5rem]">
+              {currentVote === "positive" && (
+                <section className="surface p-4 text-center animate-rise">
+                  <h2 className="font-display text-base font-semibold">
+                    Rate the talk so far{" "}
+                    <span className="font-sans text-sm font-normal text-muted-foreground">
+                      (optional)
+                    </span>
+                  </h2>
+                  <div
+                    className="mt-2 flex justify-center gap-1"
+                    role="radiogroup"
+                    aria-label="Rating out of 5"
+                  >
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        role="radio"
+                        aria-checked={rating === star}
+                        aria-label={`${star} ${star === 1 ? "star" : "stars"}`}
+                        onClick={() => handleRating(star)}
+                        className="grid h-12 w-12 place-items-center rounded-xl transition-transform active:scale-90"
+                      >
+                        <Star
+                          className={cn(
+                            "h-8 w-8 transition-colors",
+                            rating !== null && star <= rating
+                              ? "fill-warning text-warning"
+                              : "text-muted-foreground/50"
+                          )}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-1 h-5 text-sm text-muted-foreground" aria-live="polite">
+                    {rating !== null && "Thanks, sent to the speaker."}
+                  </p>
+                </section>
+              )}
+
+              {currentVote === "negative" && (
+                <section className="surface p-4 animate-rise">
+                  <h2 className="text-center font-display text-base font-semibold">
+                    What's getting in the way?{" "}
+                    <span className="font-sans text-sm font-normal text-muted-foreground">
+                      (optional)
+                    </span>
+                  </h2>
+                  <div className="mt-3 flex flex-wrap justify-center gap-2">
+                    {ISSUE_OPTIONS.map((issue) => {
+                      const active = issues.includes(issue);
+                      return (
+                        <button
+                          key={issue}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleIssue(issue)}
+                          className={cn(
+                            "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-semibold transition-colors",
+                            active
+                              ? "border-losing bg-losing text-losing-foreground"
+                              : "border-input bg-background hover:border-losing/60"
+                          )}
+                        >
+                          {active && <Check className="h-4 w-4" />}
+                          {issue}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
             </div>
           </div>
         )}
-      </main>
 
-      <Dialog open={showFeedbackDialog} onOpenChange={setShowFeedbackDialog}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>
-              {feedbackType === "positive" ? "Rate the Speaker" : "Help Us Understand"}
-            </DialogTitle>
-          </DialogHeader>
-          {feedbackType === "positive" ? (
-             <div className="space-y-6 py-4">
-                <p className="text-muted-foreground">How would you rate this speaker overall?</p>
-                <RadioGroup value={rating} onValueChange={setRating} className="space-y-2">
-                 {[1, 2, 3, 4, 5].map((star) => (
-                   <div key={star} className="flex items-center space-x-3">
-                     <RadioGroupItem value={star.toString()} id={`star-${star}`} />
-                     <Label htmlFor={`star-${star}`} className="flex items-center cursor-pointer text-base">
-                       {Array.from({ length: 5 }).map((_, i) => (
-                         <Star key={i} className={`h-5 w-5 ${ i < star ? "fill-yellow-400 text-yellow-400" : "text-muted-foreground" }`}/>
-                       ))}
-                       <span className="ml-3">{star} star{star > 1 ? 's' : ''}</span>
-                     </Label>
-                   </div>
-                 ))}
-               </RadioGroup>
-             </div>
-          ) : (
-            <div className="space-y-6 py-4">
-              <p className="text-muted-foreground">What could the speaker improve? Select all that apply:</p>
-              <div className="space-y-3">
-                {["Speaking too fast", "Content is unclear", "Not engaging enough"].map((issue) => (
-                  <div key={issue} className="flex items-center space-x-3">
-                    <input type="checkbox" id={issue} checked={selectedIssues.includes(issue)} onChange={() => handleIssueToggle(issue)} className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"/>
-                    <Label htmlFor={issue} className="cursor-pointer text-base">{issue}</Label>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          <div className="flex gap-3 pt-4">
-            <Button variant="outline" onClick={() => setShowFeedbackDialog(false)} className="flex-1">Cancel</Button>
-            <Button onClick={submitFeedback} className="flex-1" variant="ghost">Submit Feedback</Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+        <p className="mt-4 pb-2 text-center text-xs text-muted-foreground">
+          <ShieldCheck className="-mt-0.5 mr-1 inline h-3.5 w-3.5" />
+          Anonymous. The speaker only sees totals, never who voted.
+        </p>
+      </main>
     </div>
   );
 };
