@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { io, Socket } from "socket.io-client";
 import {
+  Activity,
   Check,
   CircleAlert,
   Clock,
@@ -16,12 +17,17 @@ import { Button } from "@/components/ui/button";
 import LiveHeader from "@/components/LiveHeader";
 import { LiveDot } from "@/components/StatusBadge";
 import { MessageState, PageLoader } from "@/components/PageState";
+import AskQuestions from "@/components/live/AskQuestions";
+import ReactionBar from "@/components/live/ReactionBar";
+import { emitWithAck } from "@/lib/socket";
 import { useNow } from "@/hooks/use-now";
 import { API_BASE_URL, ApiError, apiFetch, errorMessage } from "@/lib/api";
 import { formatCountdown, formatDateTime } from "@/lib/datetime";
 import {
   ISSUE_OPTIONS,
+  LiveQuestion,
   PublicSession,
+  ReactionKey,
   VoteType,
   votingOpensAt,
 } from "@/lib/session";
@@ -136,6 +142,10 @@ const AudienceVoting = () => {
   const [rating, setRating] = useState<number | null>(null);
   const [issues, setIssues] = useState<string[]>([]);
   const [voteRejected, setVoteRejected] = useState(false);
+  // The speaker cleared the votes and wants a fresh read of the room.
+  const [pulseAsked, setPulseAsked] = useState(false);
+  const [questions, setQuestions] = useState<LiveQuestion[]>([]);
+  const [upvoted, setUpvoted] = useState<number[]>([]);
 
   voteRef.current = currentVote;
 
@@ -246,6 +256,20 @@ const AudienceVoting = () => {
       setSession((prev) => (prev ? { ...prev, status: "completed" } : prev));
     });
 
+    socket.on("votes-reset", () => {
+      buzz([80, 60, 80]);
+      setPulseAsked(true);
+      setCurrentVote(null);
+      storage.set(`micdrop-vote-${sessionCode}`, "");
+    });
+
+    socket.on("questions-update", (list: LiveQuestion[]) =>
+      setQuestions(Array.isArray(list) ? list : [])
+    );
+    socket.on("my-questions", (mine: { upvoted?: number[] }) =>
+      setUpvoted(mine?.upvoted ?? [])
+    );
+
     // The server says voting is not open (yet): trust it and re-check.
     socket.on("vote-rejected", () => {
       setVoteRejected(true);
@@ -266,6 +290,7 @@ const AudienceVoting = () => {
     if (!votingOpen) return;
     buzz(15);
     setVoteRejected(false);
+    setPulseAsked(false);
     if (vote !== currentVote) {
       setCurrentVote(vote);
       storage.set(`micdrop-vote-${sessionCode}`, vote);
@@ -294,6 +319,45 @@ const AudienceVoting = () => {
       details: { issues: next },
     });
   };
+
+  const handleReact = (reaction: ReactionKey) => {
+    buzz(10);
+    socketRef.current?.emit("send-reaction", { sessionCode, reaction });
+  };
+
+  // Resolves to an error message, or null when the question went through.
+  const handleAsk = async (text: string) => {
+    const ack = await emitWithAck<{ ok: boolean; id?: number; message?: string }>(
+      socketRef.current,
+      "ask-question",
+      { sessionCode, text }
+    );
+    if (!ack) return "Couldn't send your question. Check your connection and try again.";
+    if (!ack.ok) return ack.message ?? "Your question could not be added.";
+    if (typeof ack.id === "number") {
+      const id = ack.id;
+      setUpvoted((current) => (current.includes(id) ? current : [...current, id]));
+    }
+    return null;
+  };
+
+  const handleUpvote = (questionId: number) => {
+    setUpvoted((current) =>
+      current.includes(questionId)
+        ? current.filter((id) => id !== questionId)
+        : [...current, questionId]
+    );
+    socketRef.current?.emit("upvote-question", { sessionCode, questionId });
+  };
+
+  const questionsButton = (
+    <AskQuestions
+      questions={questions}
+      upvoted={upvoted}
+      onAsk={handleAsk}
+      onUpvote={handleUpvote}
+    />
+  );
 
   // --- Render ---
   if (loading) {
@@ -426,12 +490,22 @@ const AudienceVoting = () => {
               Every speaker gets a few minutes to warm up. Listen in, the
               buttons unlock by themselves.
             </p>
+            <div className="mt-8 w-full max-w-sm">{questionsButton}</div>
           </div>
         )}
 
         {/* ---------- Voting ---------- */}
         {votingOpen && (
           <div className="flex flex-1 flex-col animate-rise">
+            {pulseAsked && (
+              <p
+                role="status"
+                className="mb-4 flex items-center gap-2 rounded-xl border border-primary/50 bg-primary/10 px-4 py-3 text-sm font-semibold animate-rise"
+              >
+                <Activity className="h-4 w-4 shrink-0 text-primary" />
+                Pulse check: the speaker cleared the votes and is asking again.
+              </p>
+            )}
             <div className="mb-4 text-center">
               <h1 className="text-2xl font-extrabold sm:text-3xl">
                 How is it going right now?
@@ -461,7 +535,7 @@ const AudienceVoting = () => {
             </div>
 
             {/* Optional detail, one tap each. Nothing to submit. */}
-            <div className="mt-5 min-h-[8.5rem]">
+            <div className={cn("mt-5", currentVote && "min-h-[8.5rem]")}>
               {currentVote === "positive" && (
                 <section className="surface p-4 text-center animate-rise">
                   <h2 className="font-display text-base font-semibold">
@@ -534,6 +608,11 @@ const AudienceVoting = () => {
                   </div>
                 </section>
               )}
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <ReactionBar onReact={handleReact} />
+              {questionsButton}
             </div>
           </div>
         )}

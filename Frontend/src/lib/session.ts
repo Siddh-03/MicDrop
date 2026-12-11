@@ -123,3 +123,70 @@ export const levelTextClass: Record<EngagementLevel, string> = {
   medium: "text-warning",
   low: "text-losing",
 };
+
+// ---------- Session report ----------
+
+// One sample of the live numbers. t = seconds since the session started.
+export interface TimelinePoint {
+  t: number;
+  audience: number;
+  positive: number;
+  negative: number;
+}
+
+export interface SessionSummary {
+  peakAudience: number;
+  totalVoters: number;
+  finalPositive: number;
+  finalNegative: number;
+  finalEngagement: number | null;
+  averageEngagement: number | null;
+  lowestEngagement: number | null;
+  alertCount: number;
+  ratings: Record<string, number>;
+  ratingCount: number;
+  averageRating: number | null;
+  issues: { label: string; count: number }[];
+  reactions: Record<string, number>;
+  pulseChecks: number[];
+  // Not included when sessions are listed, only when one is fetched.
+  timeline?: TimelinePoint[];
+}
+
+export interface StoredQuestion {
+  text: string;
+  votes: number;
+  answered: boolean;
+  askedAt?: number;
+}
+
+export interface SessionWithReport extends Session {
+  summary?: SessionSummary;
+  questions?: StoredQuestion[];
+}
+
+export const engagementPercent = (positive: number, negative: number) => {
+  const total = positive + negative;
+  return total > 0 ? Math.round((positive / total) * 100) : null;
+};
+
+// ---------- Live extras ----------
+
+export interface LiveQuestion {
+  id: number;
+  text: string;
+  votes: number;
+  answered: boolean;
+}
+
+export const MAX_QUESTION_LENGTH = 200;
+
+export const REACTIONS = [
+  { key: "clap", emoji: "👏", label: "Applause" },
+  { key: "fire", emoji: "🔥", label: "On fire" },
+  { key: "laugh", emoji: "😂", label: "Funny" },
+  { key: "mind", emoji: "🤯", label: "Mind blown" },
+  { key: "heart", emoji: "❤️", label: "Love it" },
+] as const;
+
+export type ReactionKey = (typeof REACTIONS)[number]["key"];

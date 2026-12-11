@@ -1,8 +1,10 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { io } from "socket.io-client";
+import { io, Socket } from "socket.io-client";
 import {
+  Activity,
   AlertTriangle,
+  BarChart3,
   CalendarDays,
   ChevronDown,
   CircleAlert,
@@ -34,21 +36,37 @@ import LiveHeader from "@/components/LiveHeader";
 import SessionShare from "@/components/SessionShare";
 import StatusBadge from "@/components/StatusBadge";
 import FeedbackPanel from "@/components/live/FeedbackPanel";
+import QuestionsPanel from "@/components/live/QuestionsPanel";
+import {
+  FloatingReaction,
+  ReactionFloaters,
+  ReactionTotals,
+} from "@/components/live/ReactionStream";
+import TimeSeriesChart from "@/components/charts/TimeSeriesChart";
+import { emitWithAck } from "@/lib/socket";
 import { MessageState, PageLoader } from "@/components/PageState";
 import { useNow } from "@/hooks/use-now";
 import { API_BASE_URL, apiFetch, errorMessage } from "@/lib/api";
 import { formatCountdown, formatDateTime } from "@/lib/datetime";
 import {
+  ALERT_THRESHOLD,
+  engagementPercent,
   FeedbackSummary,
   getEngagement,
   levelTextClass,
+  LiveQuestion,
   LiveStats,
+  ReactionKey,
   Session,
+  TimelinePoint,
   votingOpensAt,
 } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 const EMPTY_STATS: LiveStats = { audience: 0, positive: 0, negative: 0 };
+
+// How many reaction emoji can be on screen at once.
+const MAX_FLOATERS = 24;
 
 interface JoinAck {
   ok: boolean;
@@ -101,6 +119,16 @@ const SpeakerDashboard = () => {
   // Numbers at the moment the session was ended from this screen.
   const [finalStats, setFinalStats] = useState<LiveStats | null>(null);
 
+  // Live extras: trend, questions, reactions, pulse check.
+  const [timeline, setTimeline] = useState<TimelinePoint[]>([]);
+  const [pulseChecks, setPulseChecks] = useState<number[]>([]);
+  const [questions, setQuestions] = useState<LiveQuestion[]>([]);
+  const [reactionTotals, setReactionTotals] = useState<Record<string, number>>({});
+  const [floaters, setFloaters] = useState<FloatingReaction[]>([]);
+  const [isPulsing, setIsPulsing] = useState(false);
+
+  const socketRef = useRef<Socket | null>(null);
+  const floaterId = useRef(0);
   const wasAlerting = useRef(false);
 
   // Load the session.
@@ -131,6 +159,7 @@ const SpeakerDashboard = () => {
 
     // The auth cookie lets the server recognise this socket as the speaker.
     const socket = io(API_BASE_URL, { withCredentials: true });
+    socketRef.current = socket;
 
     socket.on("connect", () => {
       setConnected(true);
@@ -154,6 +183,38 @@ const SpeakerDashboard = () => {
       setFeedback(summary)
     );
 
+    socket.on(
+      "session-timeline",
+      (data: { timeline?: TimelinePoint[]; pulseChecks?: number[] }) => {
+        setTimeline(data?.timeline ?? []);
+        setPulseChecks(data?.pulseChecks ?? []);
+      }
+    );
+    socket.on("timeline-point", (point: TimelinePoint) =>
+      setTimeline((current) => [...current, point])
+    );
+    socket.on("questions-update", (list: LiveQuestion[]) =>
+      setQuestions(Array.isArray(list) ? list : [])
+    );
+    socket.on("reaction-totals", (totals: Record<string, number>) =>
+      setReactionTotals(totals ?? {})
+    );
+    socket.on(
+      "reaction",
+      (data: { reaction: ReactionKey; totals: Record<string, number> }) => {
+        setReactionTotals(data.totals ?? {});
+        const id = ++floaterId.current;
+        setFloaters((current) => [
+          ...current.slice(-(MAX_FLOATERS - 1)),
+          { id, key: data.reaction, left: 8 + Math.random() * 80 },
+        ]);
+        setTimeout(
+          () => setFloaters((current) => current.filter((f) => f.id !== id)),
+          2300
+        );
+      }
+    );
+
     // Started or ended from another tab or device.
     socket.on("session-started", (payload?: { startedAt?: string }) => {
       setSession((prev) =>
@@ -172,6 +233,7 @@ const SpeakerDashboard = () => {
 
     return () => {
       socket.disconnect();
+      socketRef.current = null;
       setConnected(false);
     };
   }, [shouldConnect, sessionCode]);
@@ -237,6 +299,34 @@ const SpeakerDashboard = () => {
     }
   };
 
+  // Wipe the current votes and ask the room to vote again.
+  const handlePulseCheck = async () => {
+    setIsPulsing(true);
+    const ack = await emitWithAck(socketRef.current, "pulse-check", {
+      sessionCode,
+    });
+    setIsPulsing(false);
+    if (ack?.ok) {
+      toast({
+        title: "Pulse check sent",
+        description: "Votes are cleared. The room is voting again.",
+      });
+    } else {
+      toast({
+        variant: "destructive",
+        title: "Pulse check not sent",
+        description: ack?.message ?? "The live connection did not respond.",
+      });
+    }
+  };
+
+  const handleQuestionUpdate = (
+    questionId: number,
+    action: "answered" | "reopen" | "dismiss"
+  ) => {
+    socketRef.current?.emit("update-question", { sessionCode, questionId, action });
+  };
+
   if (loading) {
     return (
       <>
@@ -274,6 +364,32 @@ const SpeakerDashboard = () => {
       : null;
   const participation =
     audience > 0 ? Math.min(100, Math.round((totalVotes / audience) * 100)) : null;
+
+  // Trend: the server's samples plus the numbers on screen right now.
+  const trendPoints = [
+    ...timeline.map((point) => ({
+      t: point.t,
+      value: engagementPercent(point.positive, point.negative),
+      detail: [
+        `${point.positive} engaged · ${point.negative} losing`,
+        `${point.audience} in the room`,
+      ],
+    })),
+    ...(elapsedSeconds !== null &&
+    timeline.length > 0 &&
+    elapsedSeconds > timeline[timeline.length - 1].t
+      ? [
+          {
+            t: Math.round(elapsedSeconds),
+            value: engagement.percent,
+            detail: [
+              `${stats.positive} engaged · ${stats.negative} losing`,
+              `${audience} in the room`,
+            ],
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div className="spotlight min-h-screen bg-background">
@@ -379,11 +495,12 @@ const SpeakerDashboard = () => {
               {/* The one thing to look at */}
               <section
                 className={cn(
-                  "surface flex flex-col justify-center p-6 text-center sm:p-8",
+                  "surface relative flex flex-col justify-center p-6 text-center sm:p-8",
                   isAlerting && "border-losing/60"
                 )}
                 aria-live="polite"
               >
+                <ReactionFloaters items={floaters} />
                 {inGrace ? (
                   <>
                     <p className="eyebrow">Grace period</p>
@@ -450,11 +567,25 @@ const SpeakerDashboard = () => {
                         </p>
                       </div>
                     </div>
+
+                    <div className="mt-6 flex flex-col items-center gap-2 border-t pt-5 sm:flex-row sm:justify-between sm:text-left">
+                      <p className="text-sm text-muted-foreground">
+                        Changed topic? Clear the votes and ask the room again.
+                      </p>
+                      <Button
+                        variant="outline"
+                        onClick={handlePulseCheck}
+                        disabled={isPulsing || !connected}
+                      >
+                        {isPulsing ? <Loader2 className="animate-spin" /> : <Activity />}
+                        Pulse check
+                      </Button>
+                    </div>
                   </>
                 )}
               </section>
 
-              <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-1">
+              <div className="grid grid-cols-2 content-start gap-4 sm:gap-6 lg:grid-cols-1">
                 <StatTile
                   icon={<Users />}
                   label="In the room"
@@ -473,8 +604,31 @@ const SpeakerDashboard = () => {
                       : `${participation}% of the room has voted`
                   }
                 />
+                <div className="col-span-2 lg:col-span-1">
+                  <ReactionTotals totals={reactionTotals} />
+                </div>
               </div>
             </div>
+
+            {/* Trend since going live */}
+            <section className="surface p-5" aria-labelledby="trend-heading">
+              <h3 id="trend-heading" className="eyebrow">
+                Engagement since you went live
+              </h3>
+              <TimeSeriesChart
+                className="mt-3"
+                points={trendPoints}
+                label="Engagement"
+                yMax={100}
+                height={170}
+                formatValue={(value) => `${Math.round(value)}%`}
+                threshold={{ value: ALERT_THRESHOLD, label: `Alert line ${ALERT_THRESHOLD}%` }}
+                markers={pulseChecks.map((t) => ({ t, label: "Pulse check" }))}
+                emptyText="The trend appears once votes have been coming in for a little while."
+              />
+            </section>
+
+            <QuestionsPanel questions={questions} onUpdate={handleQuestionUpdate} />
 
             <FeedbackPanel feedback={feedback} />
 
@@ -562,11 +716,14 @@ const SpeakerDashboard = () => {
                   ))}
                 </dl>
               )}
-              <Button onClick={() => navigate("/dashboard")}>
-                Back to dashboard
+              <Button
+                onClick={() => navigate(`/session/${session.sessionCode}/report`)}
+              >
+                <BarChart3 />
+                View the report
               </Button>
               <Button asChild variant="outline">
-                <Link to="/create-session">New session</Link>
+                <Link to="/dashboard">Back to dashboard</Link>
               </Button>
             </MessageState>
           </div>
