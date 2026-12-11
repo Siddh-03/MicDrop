@@ -1,87 +1,136 @@
-# 🎤 MicDrop - Real-time Communication Platform
+# 🎤 MicDrop
 
-A modern full-stack communication platform built with TypeScript, featuring real-time messaging, and seamless user interactions.
+**Earn it. Or we'll drop it for you.**
 
-## ✨ Features
+MicDrop is a live, anonymous feedback tool for speakers. The speaker creates a session and shares a 6-digit code (or QR code). The audience joins on their phones and taps **Engaged** or **Losing me** while the talk is happening. The speaker watches a live engagement gauge and gets a private alert when the room starts slipping away.
 
-- 💬 **Instant Messaging System**
-- 👥 **Multi-user Support**
-- 🔐 **Secure Authentication**
-- 📱 **Responsive Design**
-- ⚡ **Lightning-fast Performance**
+## How it works
 
-## 🛠️ Technology Stack
+1. **Create** – a signed-in speaker creates a session with a title, a start time and a grace period. The session gets a 6-digit code and a QR code.
+2. **Join** – audience members open `/join`, type the code (or scan the QR code) and wait in a lobby. No account, no name.
+3. **Go live** – the speaker presses **Start session**. Voting stays locked for the grace period, and both sides see a countdown.
+4. **Vote** – each audience member taps **Engaged** or **Losing me** and can change the vote at any time. A vote can carry detail: a star rating, or the reason the talk is losing them.
+5. **React** – the speaker sees the engagement score, both vote counts, how many people are in the room, the reasons people gave and the average rating. Below 40% engagement an alert appears on the speaker's screen only.
+6. **End** – the speaker ends the session and the audience is disconnected.
 
-### Frontend
-- **TypeScript** - Type-safe JavaScript development
-- **Modern Frontend Framework** - React/Vue/Angular
-- **Real-time Communication** - WebRTC/Socket.IO
-- **Responsive UI** - CSS3/SCSS
+Votes are only ever shown as totals. The gauge reflects the people who are connected right now: when someone leaves, their vote leaves with them.
 
-### Backend
-- **Node.js** - Server-side JavaScript runtime
-- **TypeScript** - Enhanced development experience
-- **Real-time Events** - Socket.IO
-- **Database** - MongoDB/PostgreSQL
-- **Authentication** - JWT/OAuth
+## Tech stack
 
-## 🚀 Getting Started
+| Part | Stack |
+| --- | --- |
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui (Radix), React Router, socket.io-client |
+| Backend | Node.js, Express 5, Socket.IO, Mongoose (MongoDB) |
+| Auth | JWT in an httpOnly cookie, passwords hashed with bcrypt |
 
-### Prerequisites
-- Node.js (v16 or higher)
-- npm or yarn
-- MongoDB (if using)
-
-### Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/Siddh-03/MicDrop.git
-   cd MicDrop
-   ```
-
-2. **Backend Setup**
-   ```bash
-   cd Backend
-   npm install
-   npm run dev
-   ```
-
-3. **Frontend Setup**
-   ```bash
-   cd Frontend
-   npm install
-   npm start
-   ```
-
-## 📁 Project Structure
+## Project structure
 
 ```
 MicDrop/
-├── Backend/          # Server-side application
-│   ├── src/         # Source code
-│   ├── controllers/ # Route controllers
-│   ├── models/      # Database models
-│   └── utils/       # Utility functions
-└── Frontend/        # Client-side application
-    ├── src/         # Source code
-    ├── components/  # React components
-    └── services/    # API services
+├── Backend/
+│   ├── app.js                  # Express + Socket.IO entry point
+│   ├── controllers/            # authController, sessionController
+│   ├── middleware/             # authMiddleware (JWT cookie check)
+│   ├── models/                 # user, session
+│   ├── routes/                 # authRoutes, sessionRoutes
+│   └── socket/socketHandler.js # live rooms, votes, feedback
+└── Frontend/
+    └── src/
+        ├── pages/              # Landing, JoinSession, Auth, Dashboard, CreateSession,
+        │                       # SpeakerDashboard, AudienceVoting, About, NotFound
+        ├── components/         # Navbar, gauge, session share (QR), shadcn/ui
+        ├── context/            # AuthContext
+        ├── hooks/
+        └── lib/                # API client, session helpers, date helpers
 ```
 
-## 🤝 Contributing
+## Getting started
 
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+### Prerequisites
 
-## 👨‍💻 Author
+- Node.js 22 (the `engines` field pins 22.15.1)
+- npm
+- A MongoDB database (local or Atlas)
 
-**Siddharth**
-- GitHub: [@Siddh-03](https://github.com/Siddh-03)
+### 1. Backend
 
----
+```bash
+cd Backend
+npm install
+cp .env.example .env    # then edit .env
+npm run dev             # or: npm start
+```
 
-⭐ Star this repository if you find it helpful!
+`Backend/.env`:
+
+| Variable | What it is |
+| --- | --- |
+| `PORT` | Port for the API (default `3000`) |
+| `MONGO_URL` | MongoDB connection string |
+| `JWT_SECRET` | Secret used to sign login tokens |
+| `CORS_ORIGIN` | URL of the frontend, e.g. `http://localhost:8080`. Several URLs can be listed, separated by commas |
+
+### 2. Frontend
+
+```bash
+cd Frontend
+npm install
+cp .env.example .env    # VITE_API_URL=http://localhost:3000
+npm run dev             # http://localhost:8080
+```
+
+`Frontend/.env`:
+
+| Variable | What it is |
+| --- | --- |
+| `VITE_API_URL` | URL of the backend |
+
+Other frontend scripts: `npm run build`, `npm run preview`, `npm run lint`.
+
+### A note on cookies
+
+The frontend and the API usually run on different origins, so the login cookie is sent as `SameSite=None; Secure`. In production both sides must be served over HTTPS, and browsers that block third-party cookies need the two to share a site (for example `app.example.com` and `api.example.com`).
+
+## API
+
+### Auth (`/api/auth`)
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/signup` | Create an account (`username`, `email`, `password`) |
+| POST | `/login` | Log in (`email`, `password`) |
+| POST | `/logout` | Log out |
+| GET | `/me` | Current user (requires login) |
+
+### Sessions (`/api/sessions`)
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| POST | `/` | speaker | Create a session (`title`, `scheduledFor`, `gracePeriod`) |
+| GET | `/` | speaker | List your sessions |
+| GET | `/:sessionCode` | speaker | Get one of your sessions |
+| PATCH | `/:sessionCode/start` | speaker | Go live |
+| PATCH | `/:sessionCode/end` | speaker | End the session |
+| PUT | `/:id` | speaker | Edit an upcoming session |
+| DELETE | `/:id` | speaker | Delete a session |
+| POST | `/join` | public | Check that a code can be joined |
+| GET | `/public/:sessionCode` | public | Title, status and timing of a session |
+
+### Socket.IO events
+
+| Direction | Event | Payload |
+| --- | --- | --- |
+| client → server | `join-session` | `sessionCode`, optional `{ role: "speaker", voterId }` |
+| client → server | `submit-vote` | `{ sessionCode, voteType: "positive" \| "negative" }` |
+| client → server | `submit-feedback` | `{ sessionCode, feedbackType, details: { rating } \| { issues } }` |
+| server → room | `update-stats` | `{ audience, positive, negative }` |
+| server → speaker | `feedback-summary` | `{ ratings, ratingCount, averageRating, issues }` |
+| server → room | `session-started` | `{ startedAt, gracePeriod }` |
+| server → room | `session-ended` | – |
+| server → client | `vote-rejected` | `{ reason }` (voting is not open) |
+
+Live numbers are kept in memory on the server, so run a single backend instance.
+
+## Author
+
+**Siddharth** – [@Siddh-03](https://github.com/Siddh-03)
