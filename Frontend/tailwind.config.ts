@@ -133,6 +133,11 @@ export default {
 				'alert-flash': {
 					'0%, 100%': { boxShadow: '0 0 0 0 hsl(var(--losing) / 0.55)' },
 					'50%': { boxShadow: '0 0 0 12px hsl(var(--losing) / 0)' }
+				},
+				'float-up': {
+					'0%': { transform: 'translateY(0) scale(0.6)', opacity: '0' },
+					'15%': { transform: 'translateY(-16px) scale(1.1)', opacity: '1' },
+					'100%': { transform: 'translateY(-190px) scale(1)', opacity: '0' }
 				}
 			},
 			animation: {
@@ -143,7 +148,8 @@ export default {
 				'caret-blink': 'caret-blink 1.25s ease-out infinite',
 				'live-ping': 'live-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite',
 				'rise': 'rise 0.45s var(--transition-smooth) both',
-				'alert-flash': 'alert-flash 1.4s ease-out infinite'
+				'alert-flash': 'alert-flash 1.4s ease-out infinite',
+				'float-up': 'float-up 2.2s ease-out forwards'
 			}
 		}
 	},

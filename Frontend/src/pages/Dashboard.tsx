@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
+  BarChart3,
   CalendarDays,
   CircleAlert,
   Loader2,
@@ -50,7 +51,12 @@ import {
   toDateInputValue,
   toTimeInputValue,
 } from "@/lib/datetime";
-import type { Session, SessionStatus } from "@/lib/session";
+import {
+  getEngagement,
+  levelTextClass,
+  SessionStatus,
+  SessionWithReport as Session,
+} from "@/lib/session";
 
 type Filter = "all" | SessionStatus;
 
@@ -84,7 +90,7 @@ const StatTile = ({
   accent,
 }: {
   label: string;
-  value: number;
+  value: number | string;
   accent?: string;
 }) => (
   <div className="surface p-5">
@@ -143,6 +149,22 @@ const Dashboard = () => {
     }),
     [sessions]
   );
+
+  // Across every finished session that has a report.
+  const totals = useMemo(() => {
+    const scores = sessions
+      .map((s) => s.summary?.averageEngagement)
+      .filter((value): value is number => typeof value === "number");
+    return {
+      averageEngagement: scores.length
+        ? Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length)
+        : null,
+      peopleReached: sessions.reduce(
+        (sum, s) => sum + (s.summary?.peakAudience ?? 0),
+        0
+      ),
+    };
+  }, [sessions]);
 
   const visibleSessions = useMemo(
     () =>
@@ -244,8 +266,23 @@ const Dashboard = () => {
             value={counts.active}
             accent={counts.active > 0 ? "text-losing" : undefined}
           />
-          <StatTile label="Upcoming" value={counts.upcoming} />
-          <StatTile label="Completed" value={counts.completed} />
+          <StatTile
+            label="Avg engagement"
+            value={
+              totals.averageEngagement === null ? "--" : `${totals.averageEngagement}%`
+            }
+            accent={
+              totals.averageEngagement === null
+                ? "text-muted-foreground"
+                : levelTextClass[
+                    getEngagement(
+                      totals.averageEngagement,
+                      100 - totals.averageEngagement
+                    ).level
+                  ]
+            }
+          />
+          <StatTile label="People reached" value={totals.peopleReached} />
         </section>
 
         <section className="mt-10" aria-labelledby="sessions-heading">
@@ -328,6 +365,13 @@ const Dashboard = () => {
                         <Timer className="h-4 w-4" />
                         {session.gracePeriod} min grace
                       </span>
+                      {typeof session.summary?.averageEngagement === "number" && (
+                        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                          <BarChart3 className="h-4 w-4" />
+                          {session.summary.averageEngagement}% avg engagement ·{" "}
+                          {session.summary.peakAudience} at peak
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -348,6 +392,17 @@ const Dashboard = () => {
                         >
                           <Radio />
                           {session.status === "active" ? "Open live view" : "Open stage"}
+                        </Button>
+                      )}
+                      {session.status === "completed" && (
+                        <Button
+                          variant="outline"
+                          onClick={() =>
+                            navigate(`/session/${session.sessionCode}/report`)
+                          }
+                        >
+                          <BarChart3 />
+                          View report
                         </Button>
                       )}
                       {session.status === "upcoming" && (

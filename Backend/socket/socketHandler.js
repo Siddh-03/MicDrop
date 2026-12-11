@@ -11,6 +11,28 @@ const MAX_ISSUES_PER_VOTER = 5;
 const MAX_ISSUE_LENGTH = 60;
 const ROOM_IDLE_MS = 6 * 60 * 60 * 1000;
 
+// Below this share of "Engaged" votes the speaker is alerted.
+const ALERT_THRESHOLD = 40;
+
+// Engagement timeline: one sample every SAMPLE_INTERVAL_MS while live. Long
+// sessions are thinned out so a room never holds more than MAX_SAMPLES points.
+const SAMPLE_INTERVAL_MS = 10 * 1000;
+const MAX_SAMPLES = 720;
+
+// Reactions the audience can send.
+const REACTION_KEYS = ["clap", "fire", "laugh", "mind", "heart"];
+const REACTION_COOLDOWN_MS = 700;
+
+// Audience questions.
+const MIN_QUESTION_LENGTH = 3;
+const MAX_QUESTION_LENGTH = 200;
+const MAX_QUESTIONS_PER_VOTER = 5;
+const MAX_QUESTIONS_PER_ROOM = 200;
+const QUESTION_COOLDOWN_MS = 8 * 1000;
+
+// Pulse check: the speaker asks the room to vote again from scratch.
+const PULSE_COOLDOWN_MS = 20 * 1000;
+
 const speakerChannel = (sessionCode) => `${sessionCode}:speaker`;
 
 const createRoom = () => ({
@@ -21,6 +43,21 @@ const createRoom = () => ({
   feedback: new Map(), // voter key -> { rating, issues }
   meta: null, // { status, startedAt, gracePeriod, speaker } once loaded
   lastActivity: Date.now(),
+
+  // Collected for the report
+  createdAt: Date.now(),
+  peakAudience: 0,
+  everVoted: new Set(), // voter keys that voted at least once
+  timeline: [], // { t, audience, positive, negative }
+  sampleStride: 1,
+  sampleTick: 0,
+  reactions: {}, // key -> count
+  pulseChecks: [], // seconds since start
+  lastPulseAt: 0,
+
+  // Q&A
+  questions: new Map(), // id -> { id, text, voters:Set, answered, askedBy, askedAt }
+  nextQuestionId: 1,
 });
 
 const getRoom = (sessionCode) => {
@@ -39,6 +76,11 @@ const publicStats = (room) => ({
   positive: room.positive,
   negative: room.negative,
 });
+
+const engagementOf = (positive, negative) => {
+  const total = positive + negative;
+  return total > 0 ? Math.round((positive / total) * 100) : null;
+};
 
 const feedbackSummary = (room) => {
   const ratings = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
@@ -67,6 +109,49 @@ const feedbackSummary = (room) => {
   };
 };
 
+// Seconds since the session went live (or since the room was created when
+// the start time is unknown).
+const secondsIn = (room) => {
+  const origin = (room.meta && room.meta.startedAt) || room.createdAt;
+  return Math.max(0, Math.round((Date.now() - origin) / 1000));
+};
+
+const pushSample = (room) => {
+  const point = { t: secondsIn(room), ...publicStats(room) };
+  room.timeline.push(point);
+
+  // Too many points: keep every second one and sample half as often.
+  if (room.timeline.length > MAX_SAMPLES) {
+    room.timeline = room.timeline.filter((_, index) => index % 2 === 0);
+    room.sampleStride *= 2;
+  }
+  return point;
+};
+
+// Questions as the room sees them: open ones first by votes, no author info.
+const publicQuestions = (room) =>
+  [...room.questions.values()]
+    .map((q) => ({
+      id: q.id,
+      text: q.text,
+      votes: q.voters.size,
+      answered: q.answered,
+    }))
+    .sort(
+      (a, b) =>
+        Number(a.answered) - Number(b.answered) || b.votes - a.votes || a.id - b.id
+    );
+
+const myQuestionState = (room, voterKey) => {
+  const upvoted = [];
+  const asked = [];
+  for (const q of room.questions.values()) {
+    if (q.voters.has(voterKey)) upvoted.push(q.id);
+    if (q.askedBy === voterKey) asked.push(q.id);
+  }
+  return { upvoted, asked };
+};
+
 const toMeta = (session) => ({
   status: session.status,
   startedAt: session.startedAt ? new Date(session.startedAt).getTime() : null,
@@ -88,6 +173,8 @@ const loadMeta = async (room, sessionCode) => {
   }
   return true;
 };
+
+const isLive = (room) => !room.meta || room.meta.status === "active";
 
 // Votes only count while the session is live and the grace period is over.
 // If the session could not be looked up we fall back to accepting votes.
@@ -138,11 +225,19 @@ const leaveRoom = (io, socket) => {
   }
 
   // Keep the numbers of a live session even if everyone drops for a moment.
-  const isLive = room.meta && room.meta.status === "active";
+  const live = room.meta && room.meta.status === "active";
   const socketsLeft = io.sockets.adapter.rooms.get(sessionCode);
-  if (!isLive && (!socketsLeft || socketsLeft.size === 0)) {
+  if (!live && (!socketsLeft || socketsLeft.size === 0)) {
     rooms.delete(sessionCode);
   }
+};
+
+// Resolves the room for an event sent by a socket that has joined it.
+const roomFor = (socket, sessionCode) => {
+  if (!sessionCode || socket.data.sessionCode !== sessionCode) return null;
+  const room = rooms.get(sessionCode);
+  if (room) room.lastActivity = Date.now();
+  return room || null;
 };
 
 const initializeSocket = (io) => {
@@ -201,9 +296,20 @@ const initializeSocket = (io) => {
       if (role === "speaker") {
         socket.join(speakerChannel(sessionCode));
         socket.emit("feedback-summary", feedbackSummary(room));
+        socket.emit("session-timeline", {
+          timeline: room.timeline,
+          pulseChecks: room.pulseChecks,
+        });
+        socket.emit("reaction-totals", room.reactions);
       } else {
         room.audience.add(socket.id);
+        room.peakAudience = Math.max(room.peakAudience, room.audience.size);
+        socket.emit(
+          "my-questions",
+          myQuestionState(room, socket.data.voterKey)
+        );
       }
+      socket.emit("questions-update", publicQuestions(room));
 
       io.to(sessionCode).emit("update-stats", publicStats(room));
       reply({ ok: true, role, votingOpen: votingOpen(room) });
@@ -211,13 +317,9 @@ const initializeSocket = (io) => {
 
     socket.on("submit-vote", (payload) => {
       const { sessionCode, voteType } = payload || {};
-      if (!sessionCode || socket.data.sessionCode !== sessionCode) return;
-      if (socket.data.role !== "audience") return;
+      const room = roomFor(socket, sessionCode);
+      if (!room || socket.data.role !== "audience") return;
       if (!VOTE_TYPES.includes(voteType)) return;
-
-      const room = rooms.get(sessionCode);
-      if (!room) return;
-      room.lastActivity = Date.now();
 
       if (!votingOpen(room)) {
         socket.emit("vote-rejected", { reason: "voting-closed" });
@@ -231,6 +333,7 @@ const initializeSocket = (io) => {
       room.votes.set(socket.id, voteType);
       if (voteType === "positive") room.positive += 1;
       if (voteType === "negative") room.negative += 1;
+      room.everVoted.add(socket.data.voterKey || socket.id);
 
       io.to(sessionCode).emit("update-stats", publicStats(room));
     });
@@ -238,13 +341,10 @@ const initializeSocket = (io) => {
     // Optional detail behind a vote: a 1-5 rating or a list of issues.
     socket.on("submit-feedback", (payload) => {
       const { sessionCode, feedbackType, details } = payload || {};
-      if (!sessionCode || socket.data.sessionCode !== sessionCode) return;
-      if (socket.data.role !== "audience") return;
+      const room = roomFor(socket, sessionCode);
+      if (!room || socket.data.role !== "audience") return;
       if (!details || typeof details !== "object") return;
-
-      const room = rooms.get(sessionCode);
-      if (!room || !votingOpen(room)) return;
-      room.lastActivity = Date.now();
+      if (!votingOpen(room)) return;
 
       const key = socket.data.voterKey || socket.id;
       const entry = room.feedback.get(key) || { rating: null, issues: [] };
@@ -274,10 +374,177 @@ const initializeSocket = (io) => {
       );
     });
 
+    // ---------- Reactions ----------
+    socket.on("send-reaction", (payload) => {
+      const { sessionCode, reaction } = payload || {};
+      const room = roomFor(socket, sessionCode);
+      if (!room || socket.data.role !== "audience" || !isLive(room)) return;
+      if (!REACTION_KEYS.includes(reaction)) return;
+
+      const now = Date.now();
+      if (now - (socket.data.lastReactionAt || 0) < REACTION_COOLDOWN_MS) return;
+      socket.data.lastReactionAt = now;
+
+      room.reactions[reaction] = (room.reactions[reaction] || 0) + 1;
+      io.to(speakerChannel(sessionCode)).emit("reaction", {
+        reaction,
+        totals: room.reactions,
+      });
+    });
+
+    // ---------- Q&A ----------
+    socket.on("ask-question", (payload, ack) => {
+      const reply = typeof ack === "function" ? ack : () => {};
+      const { sessionCode, text } = payload || {};
+      const room = roomFor(socket, sessionCode);
+      if (!room || socket.data.role !== "audience") {
+        return reply({ ok: false, message: "You are not in this session." });
+      }
+      if (!isLive(room)) {
+        return reply({
+          ok: false,
+          message: "Questions open when the session is live.",
+        });
+      }
+
+      const clean =
+        typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
+      if (clean.length < MIN_QUESTION_LENGTH) {
+        return reply({ ok: false, message: "That question is too short." });
+      }
+      if (clean.length > MAX_QUESTION_LENGTH) {
+        return reply({
+          ok: false,
+          message: `Keep it under ${MAX_QUESTION_LENGTH} characters.`,
+        });
+      }
+
+      const voterKey = socket.data.voterKey || socket.id;
+      const now = Date.now();
+      if (now - (socket.data.lastQuestionAt || 0) < QUESTION_COOLDOWN_MS) {
+        return reply({
+          ok: false,
+          message: "Give it a few seconds before asking again.",
+        });
+      }
+      const mine = [...room.questions.values()].filter(
+        (q) => q.askedBy === voterKey
+      ).length;
+      if (mine >= MAX_QUESTIONS_PER_VOTER) {
+        return reply({
+          ok: false,
+          message: `You can ask up to ${MAX_QUESTIONS_PER_VOTER} questions per session.`,
+        });
+      }
+      if (room.questions.size >= MAX_QUESTIONS_PER_ROOM) {
+        return reply({ ok: false, message: "The question list is full." });
+      }
+
+      socket.data.lastQuestionAt = now;
+      const id = room.nextQuestionId++;
+      room.questions.set(id, {
+        id,
+        text: clean,
+        // Asking counts as the first upvote.
+        voters: new Set([voterKey]),
+        answered: false,
+        askedBy: voterKey,
+        askedAt: secondsIn(room),
+      });
+
+      io.to(sessionCode).emit("questions-update", publicQuestions(room));
+      reply({ ok: true, id });
+    });
+
+    // Toggles this voter's upvote on a question.
+    socket.on("upvote-question", (payload) => {
+      const { sessionCode, questionId } = payload || {};
+      const room = roomFor(socket, sessionCode);
+      if (!room || socket.data.role !== "audience") return;
+
+      const question = room.questions.get(Number(questionId));
+      if (!question || question.answered) return;
+
+      const voterKey = socket.data.voterKey || socket.id;
+      if (question.voters.has(voterKey)) question.voters.delete(voterKey);
+      else question.voters.add(voterKey);
+
+      io.to(sessionCode).emit("questions-update", publicQuestions(room));
+    });
+
+    // Speaker only: mark a question answered / open again, or remove it.
+    socket.on("update-question", (payload) => {
+      const { sessionCode, questionId, action } = payload || {};
+      const room = roomFor(socket, sessionCode);
+      if (!room || socket.data.role !== "speaker") return;
+
+      const id = Number(questionId);
+      const question = room.questions.get(id);
+      if (!question) return;
+
+      if (action === "answered") question.answered = true;
+      else if (action === "reopen") question.answered = false;
+      else if (action === "dismiss") room.questions.delete(id);
+      else return;
+
+      io.to(sessionCode).emit("questions-update", publicQuestions(room));
+    });
+
+    // ---------- Pulse check ----------
+    // Speaker only: wipe the current votes and ask everyone to vote again, so
+    // the gauge shows how the room feels now rather than ten minutes ago.
+    socket.on("pulse-check", (payload, ack) => {
+      const reply = typeof ack === "function" ? ack : () => {};
+      const { sessionCode } = payload || {};
+      const room = roomFor(socket, sessionCode);
+      if (!room || socket.data.role !== "speaker") {
+        return reply({ ok: false, message: "Only the speaker can do that." });
+      }
+      if (!votingOpen(room)) {
+        return reply({ ok: false, message: "Voting is not open yet." });
+      }
+      const now = Date.now();
+      const wait = PULSE_COOLDOWN_MS - (now - room.lastPulseAt);
+      if (wait > 0) {
+        return reply({
+          ok: false,
+          message: `Give the room ${Math.ceil(wait / 1000)}s to answer the last one.`,
+        });
+      }
+
+      // Record where the room stood right before the reset.
+      const before = pushSample(room);
+      room.lastPulseAt = now;
+      room.pulseChecks.push(before.t);
+      room.votes.clear();
+      room.positive = 0;
+      room.negative = 0;
+
+      io.to(sessionCode).emit("votes-reset");
+      io.to(sessionCode).emit("update-stats", publicStats(room));
+      io.to(speakerChannel(sessionCode)).emit("session-timeline", {
+        timeline: room.timeline,
+        pulseChecks: room.pulseChecks,
+      });
+      reply({ ok: true });
+    });
+
     socket.on("disconnect", () => {
       leaveRoom(io, socket);
     });
   });
+
+  // Sample every live room for the engagement timeline.
+  const sampler = setInterval(() => {
+    for (const [sessionCode, room] of rooms) {
+      if (!room.meta || room.meta.status !== "active") continue;
+      room.sampleTick += 1;
+      if (room.sampleTick % room.sampleStride !== 0) continue;
+      const point = pushSample(room);
+      io.to(speakerChannel(sessionCode)).emit("timeline-point", point);
+    }
+  }, SAMPLE_INTERVAL_MS);
+  sampler.unref();
 
   // Drop rooms nobody has touched for a long time (abandoned sessions).
   const sweep = setInterval(() => {
@@ -298,12 +565,75 @@ const notifySessionStarted = (io, session) => {
   if (room) {
     room.meta = toMeta(session);
     room.lastActivity = Date.now();
+    // Anything gathered while people were waiting does not belong to the talk.
+    room.timeline = [];
+    room.pulseChecks = [];
+    room.peakAudience = room.audience.size;
+    room.sampleStride = 1;
+    room.sampleTick = 0;
+    pushSample(room);
   }
   if (!io) return;
   io.to(session.sessionCode).emit("session-started", {
     startedAt: session.startedAt,
     gracePeriod: session.gracePeriod,
   });
+};
+
+// Everything worth keeping from a live room, in the shape the Session model
+// stores it. Returns null when nobody ever connected.
+const buildReport = (sessionCode) => {
+  const room = rooms.get(sessionCode);
+  if (!room) return null;
+
+  pushSample(room); // closing sample
+
+  const scored = room.timeline
+    .map((point) => engagementOf(point.positive, point.negative))
+    .filter((value) => value !== null);
+
+  // Count how many separate times engagement dropped below the alert line.
+  let alertCount = 0;
+  let wasLow = false;
+  for (const value of scored) {
+    const low = value < ALERT_THRESHOLD;
+    if (low && !wasLow) alertCount += 1;
+    wasLow = low;
+  }
+
+  const feedback = feedbackSummary(room);
+
+  return {
+    summary: {
+      peakAudience: room.peakAudience,
+      totalVoters: room.everVoted.size,
+      finalPositive: room.positive,
+      finalNegative: room.negative,
+      finalEngagement: engagementOf(room.positive, room.negative),
+      averageEngagement: scored.length
+        ? Math.round(scored.reduce((sum, v) => sum + v, 0) / scored.length)
+        : null,
+      lowestEngagement: scored.length ? Math.min(...scored) : null,
+      alertCount,
+      ratings: feedback.ratings,
+      ratingCount: feedback.ratingCount,
+      averageRating: feedback.averageRating,
+      issues: Object.entries(feedback.issues)
+        .map(([label, count]) => ({ label, count }))
+        .sort((a, b) => b.count - a.count),
+      reactions: { ...room.reactions },
+      pulseChecks: [...room.pulseChecks],
+      timeline: room.timeline,
+    },
+    questions: [...room.questions.values()]
+      .map((q) => ({
+        text: q.text,
+        votes: q.voters.size,
+        answered: q.answered,
+        askedAt: q.askedAt,
+      }))
+      .sort((a, b) => b.votes - a.votes),
+  };
 };
 
 const notifySessionEnded = (io, sessionCode) => {
@@ -321,3 +651,4 @@ module.exports = initializeSocket;
 module.exports.notifySessionStarted = notifySessionStarted;
 module.exports.notifySessionEnded = notifySessionEnded;
 module.exports.notifySessionUpdated = notifySessionUpdated;
+module.exports.buildReport = buildReport;

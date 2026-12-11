@@ -33,6 +33,8 @@ const FOR_SPEAKERS = [
   "A private alert when engagement falls under 40%",
   "The reasons behind \"Losing me\" votes, tallied as they come in",
   "A grace period so nobody judges your first minutes",
+  "Audience questions ranked by upvotes, and a pulse check to re-poll the room",
+  "A report after every session: engagement over time, ratings and questions",
 ];
 
 const FOR_AUDIENCES = [
@@ -40,6 +42,8 @@ const FOR_AUDIENCES = [
   "Two buttons, and you can change your vote at any time",
   "Completely anonymous: the speaker sees totals only",
   "Works in any phone browser, nothing to install",
+  "Ask questions anonymously and upvote the ones you want answered",
+  "Send applause and other reactions with one tap",
 ];
 
 const FAQS = [
@@ -67,6 +71,16 @@ const FAQS = [
     question: "Can people change their vote?",
     answer:
       "As often as they like. The gauge always reflects how the people currently in the room feel right now, not a one-off verdict.",
+  },
+  {
+    question: "What is a pulse check?",
+    answer:
+      "Votes stay until someone changes them, so after a change of topic the gauge can be out of date. A pulse check clears every vote and asks the audience to vote again, giving the speaker a fresh read of the room.",
+  },
+  {
+    question: "What do I get after the session?",
+    answer:
+      "A report with the engagement curve over the whole talk, the peak audience, how many people voted, the reasons behind \"Losing me\" votes, ratings, reactions and every question that was asked. The timeline can be exported as a CSV file.",
   },
   {
     question: "Can I use this for any type of presentation?",

@@ -4,6 +4,7 @@ const {
   notifySessionStarted,
   notifySessionEnded,
   notifySessionUpdated,
+  buildReport,
 } = require("../socket/socketHandler");
 
 const MAX_TITLE_LENGTH = 120;
@@ -82,9 +83,11 @@ exports.createSession = async (req, res) => {
 // @route   GET /api/sessions
 exports.getSpeakerSessions = async (req, res) => {
   try {
-    const sessions = await Session.find({ speaker: req.user.id }).sort({
-      scheduledFor: -1,
-    });
+    // The list only needs the headline numbers of each report, not the
+    // full timeline or the questions.
+    const sessions = await Session.find({ speaker: req.user.id })
+      .select("-summary.timeline -questions")
+      .sort({ scheduledFor: -1 });
     res.status(200).json(sessions);
   } catch (error) {
     res.status(500).json({ message: "Server error fetching sessions." });
@@ -150,8 +153,12 @@ exports.endSession = async (req, res) => {
     if (session.status !== "active")
       return res.status(400).json({ message: "Session is not active." });
 
+    // Keep what happened in the room: it lives in memory only while live.
+    const report = buildReport(session.sessionCode);
     session.status = "completed";
     session.endedAt = new Date();
+    session.summary = report ? report.summary : {};
+    session.questions = report ? report.questions : [];
     await session.save();
 
     notifySessionEnded(req.app.get("io"), session.sessionCode);
