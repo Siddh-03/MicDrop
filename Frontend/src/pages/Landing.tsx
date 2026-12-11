@@ -4,12 +4,13 @@ import {
   ArrowRight,
   BellRing,
   EyeOff,
-  QrCode,
-  Smartphone,
+  LineChart,
+  MessageCircleQuestion,
   ThumbsDown,
   ThumbsUp,
   Timer,
   Users,
+  ListChecks,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -120,17 +121,17 @@ const FEATURES = [
     text: "When engagement falls under 40%, your screen tells you. The audience sees nothing.",
   },
   {
-    icon: Smartphone,
-    title: "Built for phones",
-    text: "Two thumb-sized buttons. People can change their vote as often as the talk changes.",
+    icon: MessageCircleQuestion,
+    title: "Questions that rank themselves",
+    text: "The audience asks anonymously and upvotes. You see what the room wants answered most.",
   },
   {
-    icon: QrCode,
-    title: "Scan and you're in",
-    text: "Every session comes with a QR code that opens the voting page directly.",
+    icon: LineChart,
+    title: "A report when you're done",
+    text: "The engagement curve of the whole talk, ratings, reactions and questions, ready to export.",
   },
   {
-    icon: Users,
+    icon: ListChecks,
     title: "Tells you why",
     text: "A \"losing me\" vote can carry a reason: too fast, unclear, hard to hear. You get the tally live.",
   },
