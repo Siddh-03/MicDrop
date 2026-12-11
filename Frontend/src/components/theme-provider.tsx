@@ -20,6 +20,27 @@ const initialState: ThemeProviderState = {
 
 const ThemeProviderContext = createContext<ThemeProviderState>(initialState)
 
+// localStorage can be unavailable (blocked cookies, some in-app browsers).
+// The theme then simply is not remembered instead of crashing the app.
+const readStoredTheme = (storageKey: string): Theme | null => {
+  try {
+    const stored = window.localStorage.getItem(storageKey)
+    return stored === "dark" || stored === "light" || stored === "system"
+      ? stored
+      : null
+  } catch {
+    return null
+  }
+}
+
+const storeTheme = (storageKey: string, theme: Theme) => {
+  try {
+    window.localStorage.setItem(storageKey, theme)
+  } catch {
+    // Ignore: the choice still applies for this visit.
+  }
+}
+
 export function ThemeProvider({
   children,
   defaultTheme = "system",
@@ -27,7 +48,7 @@ export function ThemeProvider({
   ...props
 }: ThemeProviderProps) {
   const [theme, setTheme] = useState<Theme>(
-    () => (localStorage.getItem(storageKey) as Theme) || defaultTheme
+    () => readStoredTheme(storageKey) || defaultTheme
   )
 
   useEffect(() => {
@@ -51,7 +72,7 @@ export function ThemeProvider({
   const value = {
     theme,
     setTheme: (theme: Theme) => {
-      localStorage.setItem(storageKey, theme)
+      storeTheme(storageKey, theme)
       setTheme(theme)
     },
   }
