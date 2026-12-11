@@ -6,7 +6,9 @@
   MicDrop design tokens.
   Violet is the brand. Green ("engaged") and rose ("losing me") are the two
   signals the whole product is built around, so they get their own tokens.
-  Every foreground/background pair below is chosen to keep text at WCAG AA.
+  Every foreground/background pair below is chosen to keep text at WCAG AA,
+  and the green leans teal so the two signals stay apart for red-green
+  colour-blind viewers (they are also always paired with an icon and a label).
 */
 @layer base {
   :root {
@@ -35,9 +37,9 @@
     --destructive: 0 72% 48%;
     --destructive-foreground: 0 0% 100%;
 
-    --engaged: 161 84% 27%;
+    --engaged: 175 77% 26%;
     --engaged-foreground: 0 0% 100%;
-    --losing: 347 77% 44%;
+    --losing: 345 83% 41%;
     --losing-foreground: 0 0% 100%;
     --warning: 30 92% 36%;
     --warning-foreground: 0 0% 100%;
@@ -95,10 +97,10 @@
     --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 100%;
 
-    --engaged: 158 64% 52%;
-    --engaged-foreground: 160 84% 7%;
-    --losing: 351 95% 71%;
-    --losing-foreground: 350 75% 9%;
+    --engaged: 173 64% 52%;
+    --engaged-foreground: 174 80% 7%;
+    --losing: 349 93% 68%;
+    --losing-foreground: 350 75% 8%;
     --warning: 38 92% 58%;
     --warning-foreground: 30 85% 9%;
 
