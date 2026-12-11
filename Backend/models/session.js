@@ -19,15 +19,23 @@ const sessionSchema = new mongoose.Schema({
   status: {
     type: String,
     enum: ['upcoming', 'active', 'completed'],
-    default: 'upcoming', 
+    default: 'upcoming',
   },
   scheduledFor: {
     type: Date,
     required: true,
   },
+  // Minutes after the session goes live before the audience can vote.
   gracePeriod: {
-    type: Number, 
+    type: Number,
     required: true,
+  },
+  // Set when the speaker starts / ends the session.
+  startedAt: {
+    type: Date,
+  },
+  endedAt: {
+    type: Date,
   },
   createdAt: {
     type: Date,

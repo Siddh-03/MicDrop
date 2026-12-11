@@ -1,22 +1,79 @@
+const mongoose = require("mongoose");
 const Session = require("../models/session");
+const {
+  notifySessionStarted,
+  notifySessionEnded,
+  notifySessionUpdated,
+} = require("../socket/socketHandler");
+
+const MAX_TITLE_LENGTH = 120;
+const MAX_GRACE_PERIOD = 120;
+const CODE_ATTEMPTS = 6;
+
+const generateSessionCode = () =>
+  Math.floor(100000 + Math.random() * 900000).toString();
+
+// Validates the fields shared by create and update.
+// Returns { error } or { values }.
+const parseSessionFields = ({ title, scheduledFor, gracePeriod } = {}) => {
+  const cleanTitle = typeof title === "string" ? title.trim() : "";
+  if (!cleanTitle) return { error: "Session title is required." };
+  if (cleanTitle.length > MAX_TITLE_LENGTH) {
+    return {
+      error: `Session title must be ${MAX_TITLE_LENGTH} characters or fewer.`,
+    };
+  }
+
+  const date = new Date(scheduledFor);
+  if (!scheduledFor || Number.isNaN(date.getTime())) {
+    return { error: "A valid date and time is required." };
+  }
+
+  const grace = Number(gracePeriod);
+  if (
+    gracePeriod === undefined ||
+    gracePeriod === null ||
+    gracePeriod === "" ||
+    !Number.isFinite(grace) ||
+    grace < 0 ||
+    grace > MAX_GRACE_PERIOD
+  ) {
+    return {
+      error: `Grace period must be between 0 and ${MAX_GRACE_PERIOD} minutes.`,
+    };
+  }
+
+  return {
+    values: { title: cleanTitle, scheduledFor: date, gracePeriod: grace },
+  };
+};
 
 // @desc    Create a new session
 // @route   POST /api/sessions
 exports.createSession = async (req, res) => {
   try {
-    const { title, scheduledFor, gracePeriod } = req.body;
-    const sessionCode = Math.floor(100000 + Math.random() * 900000).toString();
-    const newSession = new Session({
-      title,
-      scheduledFor,
-      gracePeriod,
-      sessionCode,
-      speaker: req.user.id,
-      status: "upcoming",
-    });
-    await newSession.save();
-    res.status(201).json(newSession);
+    const { error, values } = parseSessionFields(req.body);
+    if (error) return res.status(400).json({ message: error });
+
+    // Codes are random, so retry on the rare collision with an existing one.
+    for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
+      try {
+        const newSession = await Session.create({
+          ...values,
+          sessionCode: generateSessionCode(),
+          speaker: req.user.id,
+          status: "upcoming",
+        });
+        return res.status(201).json(newSession);
+      } catch (err) {
+        if (err?.code !== 11000) throw err;
+      }
+    }
+    res
+      .status(503)
+      .json({ message: "Could not generate a session code. Please retry." });
   } catch (error) {
+    console.error("Create session failed:", error);
     res.status(500).json({ message: "Server error creating session." });
   }
 };
@@ -68,9 +125,13 @@ exports.startSession = async (req, res) => {
         .json({ message: "Session already started or completed." });
 
     session.status = "active";
+    session.startedAt = new Date();
     await session.save();
+
+    notifySessionStarted(req.app.get("io"), session);
     res.status(200).json({ message: "Session started.", session });
   } catch (error) {
+    console.error("Start session failed:", error);
     res.status(500).json({ message: "Server error starting session." });
   }
 };
@@ -90,11 +151,13 @@ exports.endSession = async (req, res) => {
       return res.status(400).json({ message: "Session is not active." });
 
     session.status = "completed";
+    session.endedAt = new Date();
     await session.save();
-    // Note: You'll need to handle socket emission - pass io instance to controller
-    // io.to(req.params.sessionCode).emit("session-ended");
+
+    notifySessionEnded(req.app.get("io"), session.sessionCode);
     res.status(200).json({ message: "Session ended.", session });
   } catch (error) {
+    console.error("End session failed:", error);
     res.status(500).json({ message: "Server error ending session." });
   }
 };
@@ -103,12 +166,19 @@ exports.endSession = async (req, res) => {
 // @route   DELETE /api/sessions/:id
 exports.deleteSession = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id))
+      return res.status(404).json({ message: "Session not found." });
     const session = await Session.findById(req.params.id);
     if (!session)
       return res.status(404).json({ message: "Session not found." });
     if (session.speaker.toString() !== req.user.id)
       return res.status(403).json({ message: "User not authorized." });
     await session.deleteOne();
+
+    // Anyone still connected to a deleted session should be let go.
+    if (session.status !== "completed") {
+      notifySessionEnded(req.app.get("io"), session.sessionCode);
+    }
     res.status(200).json({ message: "Session deleted successfully." });
   } catch (error) {
     res.status(500).json({ message: "Server error while deleting session." });
@@ -119,10 +189,11 @@ exports.deleteSession = async (req, res) => {
 // @route   PUT /api/sessions/:id
 exports.updateSession = async (req, res) => {
   try {
-    const { title, scheduledFor, gracePeriod } = req.body;
-    if (!title || !scheduledFor || !gracePeriod) {
-      return res.status(400).json({ message: "All fields are required." });
-    }
+    const { error, values } = parseSessionFields(req.body);
+    if (error) return res.status(400).json({ message: error });
+
+    if (!mongoose.isValidObjectId(req.params.id))
+      return res.status(404).json({ message: "Session not found." });
     const session = await Session.findById(req.params.id);
     if (!session)
       return res.status(404).json({ message: "Session not found." });
@@ -133,10 +204,12 @@ exports.updateSession = async (req, res) => {
         .status(400)
         .json({ message: "Only upcoming sessions can be updated." });
 
-    session.title = title;
-    session.scheduledFor = scheduledFor;
-    session.gracePeriod = gracePeriod;
+    session.title = values.title;
+    session.scheduledFor = values.scheduledFor;
+    session.gracePeriod = values.gracePeriod;
     await session.save();
+
+    notifySessionUpdated(session);
     res.status(200).json(session);
   } catch (error) {
     res.status(500).json({ message: "Server error while updating session." });
@@ -147,17 +220,29 @@ exports.updateSession = async (req, res) => {
 // @route   POST /api/sessions/join
 exports.joinSession = async (req, res) => {
   try {
-    const { sessionCode } = req.body;
+    const sessionCode =
+      typeof req.body?.sessionCode === "string"
+        ? req.body.sessionCode.trim()
+        : "";
+    if (!sessionCode)
+      return res.status(400).json({ message: "Session code is required." });
+
     const session = await Session.findOne({ sessionCode });
     if (!session)
       return res.status(404).json({ message: "Session not found." });
 
-    if (session.status !== "active") {
-      return res.status(403).json({ message: "This session is not live yet." });
+    if (session.status === "completed") {
+      return res
+        .status(403)
+        .json({ message: "This session has already ended." });
     }
-    res
-      .status(200)
-      .json({ message: "Session joined.", sessionCode: session.sessionCode });
+    // Upcoming sessions can be joined too: the audience waits in the lobby
+    // until the speaker goes live.
+    res.status(200).json({
+      message: "Session joined.",
+      sessionCode: session.sessionCode,
+      status: session.status,
+    });
   } catch (error) {
     res.status(500).json({ message: "Server error joining session." });
   }
@@ -169,7 +254,7 @@ exports.getPublicSession = async (req, res) => {
   try {
     const session = await Session.findOne({
       sessionCode: req.params.sessionCode,
-    }).select("title status scheduledFor gracePeriod");
+    }).select("title status scheduledFor gracePeriod startedAt");
     if (!session)
       return res.status(404).json({ message: "Session not found." });
     res.status(200).json(session);
