@@ -1,127 +1,151 @@
-import { Button } from "@/components/ui/button"
-import { ThemeToggle } from "@/components/theme-toggle"
-import { Mic, Menu, LogOut, User, LayoutDashboard } from "lucide-react"
-import { Link, useLocation, useNavigate } from "react-router-dom"
-import { useState } from "react"
-import { useAuth } from "@/context/AuthContext"
+import { useEffect, useState } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { LayoutDashboard, LogOut, Menu, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/theme-toggle";
+import Logo from "@/components/Logo";
+import { useAuth } from "@/context/AuthContext";
+import { cn } from "@/lib/utils";
+
+const linkClass = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    "rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+    isActive
+      ? "bg-accent text-accent-foreground"
+      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+  );
 
 const Navbar = () => {
-  const [isMenuOpen, setIsMenuOpen] = useState(false)
-  const { authState, logout } = useAuth()
-  const location = useLocation()
-  const navigate = useNavigate()
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const { authState, logout } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
 
+  // Close the mobile menu whenever the route changes.
+  useEffect(() => {
+    setIsMenuOpen(false);
+  }, [location.pathname]);
 
+  // The live views (speaker stage, audience voting) have their own slim header.
+  if (location.pathname.startsWith("/session/")) return null;
 
-  const isActive = (path: string) => location.pathname === path
+  const isAuthenticated = authState.status === "authenticated";
 
   const handleLogout = async () => {
-    await logout()
-    
-    navigate('/auth/login')
-  }
-  const isAuthenticated = authState?.status === 'authenticated' 
+    await logout();
+    navigate("/auth/login");
+  };
 
   const navItems = isAuthenticated
     ? [
-        { label: "Dashboard", path: "/dashboard", icon: <LayoutDashboard className="h-4 w-4 mr-2" /> },
-        { label: "Join Session", path: "/join" },
+        { label: "Dashboard", path: "/dashboard" },
+        { label: "Join a session", path: "/join" },
         { label: "About", path: "/about" },
       ]
     : [
         { label: "Home", path: "/" },
-        { label: "Join Session", path: "/join" },
+        { label: "Join a session", path: "/join" },
         { label: "About", path: "/about" },
       ];
 
   return (
-    <nav className="bg-background/95 backdrop-blur-sm border-b border-border sticky top-0 z-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          <Link to="/" className="flex items-center gap-3 hover:opacity-80 transition-opacity">
-            <div className="p-2 bg-primary/10 rounded-lg"><Mic className="h-6 w-6 text-primary" /></div>
-            <span className="text-xl font-bold text-foreground">MicDrop🎤</span>
-          </Link>
+    <header className="sticky top-0 z-50 border-b border-border/70 bg-background/80 backdrop-blur-md">
+      <nav
+        className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6"
+        aria-label="Main"
+      >
+        <Link
+          to={isAuthenticated ? "/dashboard" : "/"}
+          className="rounded-lg"
+          aria-label="MicDrop home"
+        >
+          <Logo />
+        </Link>
 
-          {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center gap-6">
-            {navItems.map((item) => (
-              <Link
-                key={item.path}
-                to={item.path}
-                className={`flex items-center px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-                  isActive(item.path)
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                }`}
-              >
-                {item.icon}
-                {item.label}
-              </Link>
-            ))}
-            {isAuthenticated ? (
+        {/* Desktop */}
+        <div className="hidden items-center gap-1 md:flex">
+          {navItems.map((item) => (
+            <NavLink key={item.path} to={item.path} end className={linkClass}>
+              {item.label}
+            </NavLink>
+          ))}
+          <div className="ml-3 flex items-center gap-2">
+            <ThemeToggle />
+            {authState.status === "loading" ? null : isAuthenticated ? (
               <Button variant="outline" size="sm" onClick={handleLogout}>
-                <LogOut className="h-4 w-4 mr-2" />
-                Logout
+                <LogOut />
+                Log out
               </Button>
             ) : (
-              <Link to="/auth/login">
-                <Button variant="ghost" size="sm" className={isActive("/auth/login") ? "bg-primary text-primary-foreground" : ""}>
-                  <User className="h-4 w-4 mr-2" />
-                  Login
+              <>
+                <Button asChild variant="ghost" size="sm">
+                  <Link to="/auth/login">Log in</Link>
                 </Button>
-              </Link>
+                <Button asChild size="sm">
+                  <Link to="/auth/signup">Host a session</Link>
+                </Button>
+              </>
             )}
-            <ThemeToggle />
-          </div>
-
-          {/* Mobile menu button */}
-          <div className="md:hidden flex items-center gap-2">
-            <ThemeToggle />
-            <Button variant="ghost" size="sm" onClick={() => setIsMenuOpen(!isMenuOpen)} className="p-2">
-              <Menu className="h-5 w-5" />
-            </Button>
           </div>
         </div>
 
-        {/* Mobile Navigation */}
-        {isMenuOpen && (
-          <div className="md:hidden py-4 border-t border-border">
-            <div className="flex flex-col gap-2">
-              {navItems.map((item) => (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  onClick={() => setIsMenuOpen(false)}
-                  className={`flex items-center px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-                    isActive(item.path)
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                  }`}
-                >
-                  {item.icon}
-                  {item.label}
-                </Link>
-              ))}
+        {/* Mobile */}
+        <div className="flex items-center gap-1 md:hidden">
+          <ThemeToggle />
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setIsMenuOpen((open) => !open)}
+            aria-expanded={isMenuOpen}
+            aria-controls="mobile-menu"
+            aria-label={isMenuOpen ? "Close menu" : "Open menu"}
+          >
+            {isMenuOpen ? <X /> : <Menu />}
+          </Button>
+        </div>
+      </nav>
+
+      {isMenuOpen && (
+        <div
+          id="mobile-menu"
+          className="border-t border-border/70 px-4 pb-4 pt-2 md:hidden"
+        >
+          <div className="flex flex-col gap-1">
+            {navItems.map((item) => (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                end
+                className={(state) => cn(linkClass(state), "py-3 text-base")}
+              >
+                {item.label}
+              </NavLink>
+            ))}
+            <div className="mt-2 grid gap-2">
               {isAuthenticated ? (
-                <Button variant="outline" onClick={() => { handleLogout(); setIsMenuOpen(false); }}>
-                  <LogOut className="h-4 w-4 mr-2" />
-                  Logout
+                <Button variant="outline" size="lg" onClick={handleLogout}>
+                  <LogOut />
+                  Log out
                 </Button>
               ) : (
-                <Link to="/auth/login" onClick={() => setIsMenuOpen(false)}>
-                  <Button variant="default" className="w-full">
-                    <User className="h-4 w-4 mr-2" />
-                    Login
+                <>
+                  <Button asChild variant="outline" size="lg">
+                    <Link to="/auth/login">Log in</Link>
                   </Button>
-                </Link>
+                  <Button asChild size="lg">
+                    <Link to="/auth/signup">
+                      <LayoutDashboard />
+                      Host a session
+                    </Link>
+                  </Button>
+                </>
               )}
             </div>
           </div>
-        )}
-      </div>
-    </nav>
-  )
-}
+        </div>
+      )}
+    </header>
+  );
+};
 
-export default Navbar
+export default Navbar;
