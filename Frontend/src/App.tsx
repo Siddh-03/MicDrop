@@ -26,6 +26,7 @@ const About = lazy(() => import("./pages/About"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const SpeakerDashboard = lazy(() => import("./pages/SpeakerDashboard"));
 const AudienceVoting = lazy(() => import("./pages/AudienceVoting"));
+const SessionReport = lazy(() => import("./pages/SessionReport"));
 
 const queryClient = new QueryClient();
 
@@ -84,6 +85,7 @@ const AppContent = () => {
           <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/create-session" element={<ProtectedRoute><CreateSession /></ProtectedRoute>} />
           <Route path="/session/:sessionCode/dashboard" element={<ProtectedRoute><SpeakerDashboard /></ProtectedRoute>} />
+          <Route path="/session/:sessionCode/report" element={<ProtectedRoute><SessionReport /></ProtectedRoute>} />
           <Route path="/session/:sessionCode/voting" element={<AudienceVoting />} />
 
           <Route path="*" element={<NotFound />} />

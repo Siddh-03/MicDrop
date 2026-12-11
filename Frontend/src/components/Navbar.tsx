@@ -27,7 +27,12 @@ const Navbar = () => {
   }, [location.pathname]);
 
   // The live views (speaker stage, audience voting) have their own slim header.
-  if (location.pathname.startsWith("/session/")) return null;
+  if (
+    location.pathname.startsWith("/session/") &&
+    !location.pathname.endsWith("/report")
+  ) {
+    return null;
+  }
 
   const isAuthenticated = authState.status === "authenticated";
 
