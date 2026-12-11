@@ -1,500 +1,452 @@
-import { useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  CalendarDays,
+  CircleAlert,
+  Loader2,
+  Mic,
+  Pencil,
+  Plus,
+  Radio,
+  RefreshCw,
+  Timer,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import SessionFields from "@/components/SessionFields";
 import {
-  Plus,
-  BarChart3,
-  TrendingUp,
-  Users,
-  Calendar,
-  Trash2,
-  Edit,
-} from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+  emptySessionForm,
+  isSessionFormComplete,
+  SessionFormValues,
+} from "@/lib/session-form";
+import StatusBadge from "@/components/StatusBadge";
+import { MessageState } from "@/components/PageState";
+import { useAuth } from "@/context/AuthContext";
+import { ApiError, apiFetch, errorMessage } from "@/lib/api";
+import {
+  combineDateAndTime,
+  formatDateTime,
+  toDateInputValue,
+  toTimeInputValue,
+} from "@/lib/datetime";
+import type { Session, SessionStatus } from "@/lib/session";
 
-import { API_BASE_URL, errorMessage } from "@/lib/api";
-import { combineDateAndTime, toDateInputValue, toTimeInputValue } from "@/lib/datetime";
+type Filter = "all" | SessionStatus;
 
-// --- INTERFACES ---
-interface UserData {
-  _id: string;
-  username: string;
-  email: string;
-  createdAt: string;
-}
-interface SessionData {
-  _id: string;
-  title: string;
-  sessionCode: string;
-  status: "upcoming" | "active" | "completed";
-  scheduledFor: string;
-  gracePeriod: number;
-}
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Live" },
+  { value: "upcoming", label: "Upcoming" },
+  { value: "completed", label: "Completed" },
+];
+
+// Live sessions first, then upcoming (soonest first), then finished ones.
+const STATUS_ORDER: Record<SessionStatus, number> = {
+  active: 0,
+  upcoming: 1,
+  completed: 2,
+};
+
+const sortSessions = (sessions: Session[]) =>
+  [...sessions].sort((a, b) => {
+    if (a.status !== b.status) {
+      return STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
+    }
+    const timeA = new Date(a.scheduledFor).getTime();
+    const timeB = new Date(b.scheduledFor).getTime();
+    return a.status === "upcoming" ? timeA - timeB : timeB - timeA;
+  });
+
+const StatTile = ({
+  label,
+  value,
+  accent,
+}: {
+  label: string;
+  value: number;
+  accent?: string;
+}) => (
+  <div className="surface p-5">
+    <p className="eyebrow">{label}</p>
+    <p
+      className={`mt-2 font-display text-4xl font-extrabold tabular-nums ${accent ?? ""}`}
+    >
+      {value}
+    </p>
+  </div>
+);
 
 const Dashboard = () => {
-  // --- HOOKS ---
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { authState } = useAuth();
 
-  // --- STATE ---
-  const [user, setUser] = useState<UserData | null>(null);
-  const [sessions, setSessions] = useState<SessionData[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showAllSessions, setShowAllSessions] = useState(false); // NEW: State for "View All" button
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
 
-  // State for the update modal
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingSession, setEditingSession] = useState<SessionData | null>(
-    null
-  );
-  const [updatedTitle, setUpdatedTitle] = useState("");
-  const [updatedDate, setUpdatedDate] = useState("");
-  const [updatedTime, setUpdatedTime] = useState("");
-  const [updatedGracePeriod, setUpdatedGracePeriod] = useState("15");
+  const [editing, setEditing] = useState<Session | null>(null);
+  const [editValues, setEditValues] = useState<SessionFormValues>(emptySessionForm);
+  const [isSaving, setIsSaving] = useState(false);
 
-  // --- DERIVED STATE & MEMOS ---
-  const today = toDateInputValue(new Date());
-  const minTime = useMemo(() => {
-    const now = new Date();
-    now.setMinutes(now.getMinutes() + 1);
-    return updatedDate === today ? toTimeInputValue(now) : "";
-  }, [updatedDate, today]);
+  const [deleting, setDeleting] = useState<Session | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
-  // NEW: Memoized list of sessions to display based on the "View All" state
-  const displayedSessions = useMemo(() => {
-    const sortedSessions = [...sessions].sort(
-      (a, b) =>
-        new Date(b.scheduledFor).getTime() - new Date(a.scheduledFor).getTime()
-    );
-    return showAllSessions ? sortedSessions : sortedSessions.slice(0, 3);
-  }, [sessions, showAllSessions]);
-
-  // --- DATA FETCHING ---
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const userResponse = await fetch(`${API_BASE_URL}/api/auth/me`, {
-          credentials: "include",
-        });
-        if (!userResponse.ok) {
-          if (userResponse.status === 401) {
-            navigate("/auth/login");
-            return;
-          }
-          throw new Error("Authentication check failed.");
-        }
-        const userData: UserData = await userResponse.json();
-        setUser(userData);
-
-        const sessionsResponse = await fetch(`${API_BASE_URL}/api/sessions`, {
-          credentials: "include",
-        });
-        if (!sessionsResponse.ok) throw new Error("Failed to fetch sessions.");
-        const sessionsData: SessionData[] = await sessionsResponse.json();
-        setSessions(sessionsData);
-      } catch (error) {
-        console.error(error);
-        toast({
-          variant: "destructive",
-          title: "Error",
-          description: "Could not load dashboard data. Please log in again.",
-        });
+  const loadSessions = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      setSessions(await apiFetch<Session[]>("/api/sessions"));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
         navigate("/auth/login");
-      } finally {
-        setLoading(false);
+        return;
       }
-    };
-    fetchData();
-  }, [navigate, toast]);
+      setLoadError(errorMessage(error, "Could not load your sessions."));
+    } finally {
+      setLoading(false);
+    }
+  }, [navigate]);
 
-  // --- EVENT HANDLERS ---
-  const handleDeleteSession = async (
-    event: React.MouseEvent,
-    sessionId: string
-  ) => {
-    event.stopPropagation();
-    if (!window.confirm("Are you sure you want to delete this session?"))
-      return;
+  useEffect(() => {
+    loadSessions();
+  }, [loadSessions]);
+
+  const counts = useMemo(
+    () => ({
+      all: sessions.length,
+      active: sessions.filter((s) => s.status === "active").length,
+      upcoming: sessions.filter((s) => s.status === "upcoming").length,
+      completed: sessions.filter((s) => s.status === "completed").length,
+    }),
+    [sessions]
+  );
+
+  const visibleSessions = useMemo(
+    () =>
+      sortSessions(
+        filter === "all" ? sessions : sessions.filter((s) => s.status === filter)
+      ),
+    [sessions, filter]
+  );
+
+  const openEdit = (session: Session) => {
+    const date = new Date(session.scheduledFor);
+    setEditValues({
+      title: session.title,
+      date: toDateInputValue(date),
+      time: toTimeInputValue(date),
+      gracePeriod: String(session.gracePeriod ?? 5),
+    });
+    setEditing(session);
+  };
+
+  const handleUpdate = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!editing || !isSessionFormComplete(editValues)) return;
+    setIsSaving(true);
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/sessions/${sessionId}`,
-        { method: "DELETE", credentials: "include" }
+      const updated = await apiFetch<Session>(`/api/sessions/${editing._id}`, {
+        method: "PUT",
+        body: {
+          title: editValues.title.trim(),
+          scheduledFor: combineDateAndTime(
+            editValues.date,
+            editValues.time
+          ).toISOString(),
+          gracePeriod: Number(editValues.gracePeriod),
+        },
+      });
+      setSessions((current) =>
+        current.map((s) => (s._id === updated._id ? updated : s))
       );
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.message || "Failed to delete session.");
-      }
-      setSessions(sessions.filter((session) => session._id !== sessionId));
-      toast({ title: "Success", description: "Session deleted." });
+      setEditing(null);
+      toast({ title: "Session updated" });
     } catch (error) {
       toast({
         variant: "destructive",
-        title: "Error",
+        title: "Could not update the session",
         description: errorMessage(error),
       });
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const handleUpdateSession = async () => {
-    if (!editingSession) return;
-    const scheduledFor = combineDateAndTime(updatedDate, updatedTime);
+  const handleDelete = async () => {
+    if (!deleting) return;
+    setIsDeleting(true);
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/sessions/${editingSession._id}`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title: updatedTitle,
-            scheduledFor: scheduledFor.toISOString(),
-            gracePeriod: parseInt(updatedGracePeriod, 10),
-          }),
-          credentials: "include",
-        }
-      );
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.message || "Failed to update session.");
-      }
-      const updatedSessionData = await response.json();
-      setSessions(
-        sessions.map((s) =>
-          s._id === editingSession._id ? updatedSessionData : s
-        )
-      );
-      setIsModalOpen(false);
-      setEditingSession(null);
-      toast({ title: "Success", description: "Session updated." });
+      await apiFetch(`/api/sessions/${deleting._id}`, { method: "DELETE" });
+      setSessions((current) => current.filter((s) => s._id !== deleting._id));
+      toast({ title: "Session deleted" });
+      setDeleting(null);
     } catch (error) {
       toast({
         variant: "destructive",
-        title: "Error",
+        title: "Could not delete the session",
         description: errorMessage(error),
       });
+    } finally {
+      setIsDeleting(false);
     }
   };
 
-  const openUpdateModal = (event: React.MouseEvent, session: SessionData) => {
-    event.stopPropagation();
-    setEditingSession(session);
-    setUpdatedTitle(session.title);
-    setUpdatedGracePeriod(String(session.gracePeriod ?? "15"));
-    const sessionDate = new Date(session.scheduledFor);
-    setUpdatedDate(toDateInputValue(sessionDate));
-    setUpdatedTime(toTimeInputValue(sessionDate));
-    setIsModalOpen(true);
-  };
-
-  const handleSessionClick = (session: SessionData) => {
-    if (session.status === "completed") {
-      toast({
-        title: "Session Completed",
-        description: "This session has already ended and cannot be accessed.",
-      });
-      return;
-    }
-    navigate(`/session/${session.sessionCode}/dashboard`);
-  };
-
-  if (loading)
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        Loading Dashboard...
-      </div>
-    );
+  const username = authState.user?.username;
 
   return (
-    <>
-      <div className="min-h-screen bg-gradient-to-br from-background via-muted/30 to-primary/10">
-        <main className="max-w-6xl mx-auto p-6">
-          <div className="mb-8">
-            <h2 className="text-3xl font-bold mb-2">
-              Welcome back, {user?.username}!
+    <div className="spotlight min-h-[calc(100vh-4rem)]">
+      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="eyebrow">Speaker dashboard</p>
+            <h1 className="mt-1 text-3xl font-extrabold sm:text-4xl">
+              {username ? `Welcome back, ${username}` : "Welcome back"}
+            </h1>
+          </div>
+          <Button asChild variant="hero" size="lg">
+            <Link to="/create-session">
+              <Plus />
+              New session
+            </Link>
+          </Button>
+        </div>
+
+        <section
+          className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
+          aria-label="Session totals"
+        >
+          <StatTile label="Total sessions" value={counts.all} />
+          <StatTile
+            label="Live now"
+            value={counts.active}
+            accent={counts.active > 0 ? "text-losing" : undefined}
+          />
+          <StatTile label="Upcoming" value={counts.upcoming} />
+          <StatTile label="Completed" value={counts.completed} />
+        </section>
+
+        <section className="mt-10" aria-labelledby="sessions-heading">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <h2 id="sessions-heading" className="text-xl font-bold">
+              Your sessions
             </h2>
-            <p className="text-muted-foreground">
-              Manage your speaking sessions and track your presentation
-              improvements.
-            </p>
+            <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
+              <TabsList className="h-10">
+                {FILTERS.map(({ value, label }) => (
+                  <TabsTrigger key={value} value={value} className="h-8">
+                    {label}
+                    <span className="ml-1.5 text-xs tabular-nums text-muted-foreground">
+                      {counts[value]}
+                    </span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-            <Card className="bg-gradient-card border shadow-card">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">
-                  Total Sessions
-                </CardTitle>
-                <BarChart3 className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">{sessions.length}</div>
-                <p className="text-xs text-muted-foreground">
-                  All time presentations
-                </p>
-              </CardContent>
-            </Card>
-            <Card className="bg-gradient-card border shadow-card">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">
-                  Avg Engagement
-                </CardTitle>
-                <TrendingUp className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">0%</div>
-                <p className="text-xs text-muted-foreground">No data yet</p>
-              </CardContent>
-            </Card>
-            <Card className="bg-gradient-card border shadow-card">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">
-                  Total Audience
-                </CardTitle>
-                <Users className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">0</div>
-                <p className="text-xs text-muted-foreground">No data yet</p>
-              </CardContent>
-            </Card>
-          </div>
-
-          <div className="mb-8">
-            <h3 className="text-xl font-semibold mb-4">Quick Actions</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Link to="/create-session">
-                <Card className="bg-card text-card-foreground dark:bg-gradient-primary dark:text-primary-foreground hover:shadow-glow transition-all duration-300 hover:scale-105 cursor-pointer">
-                  <CardContent className="pt-6">
-                    <div className="flex items-center gap-4">
-                      {/* Icon Background */}
-                      <div className="p-3 bg-primary/10 dark:bg-white/20 rounded-lg">
-                        {/* Icon Color */}
-                        <Plus className="h-6 w-6 text-primary dark:text-primary-foreground" />
-                      </div>
-                      <div>
-                        <h4 className="font-semibold">Create New Session</h4>
-                        <p className="text-sm text-muted-foreground">
-                          Start a new presentation feedback session
-                        </p>
-                      </div>
+          <div className="mt-4 space-y-3">
+            {loading ? (
+              Array.from({ length: 3 }).map((_, index) => (
+                <Skeleton key={index} className="h-24 w-full rounded-2xl" />
+              ))
+            ) : loadError ? (
+              <div className="surface">
+                <MessageState
+                  tone="error"
+                  icon={<CircleAlert />}
+                  title="Couldn't load your sessions"
+                  description={loadError}
+                >
+                  <Button variant="outline" onClick={loadSessions}>
+                    <RefreshCw />
+                    Try again
+                  </Button>
+                </MessageState>
+              </div>
+            ) : sessions.length === 0 ? (
+              <div className="surface">
+                <MessageState
+                  icon={<Mic />}
+                  title="No sessions yet"
+                  description="Create your first session and you'll have a code to share in under a minute."
+                >
+                  <Button asChild>
+                    <Link to="/create-session">
+                      <Plus />
+                      Create a session
+                    </Link>
+                  </Button>
+                </MessageState>
+              </div>
+            ) : visibleSessions.length === 0 ? (
+              <div className="surface px-6 py-10 text-center text-muted-foreground">
+                No {FILTERS.find((f) => f.value === filter)?.label.toLowerCase()}{" "}
+                sessions.
+              </div>
+            ) : (
+              visibleSessions.map((session) => (
+                <article
+                  key={session._id}
+                  className="surface flex flex-col gap-4 p-5 sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="truncate font-display text-lg font-semibold">
+                        {session.title}
+                      </h3>
+                      <StatusBadge status={session.status} />
                     </div>
-                  </CardContent>
-                </Card>
-              </Link>
-              <Card className="bg-accent text-accent-foreground hover:shadow-card transition-all duration-300 hover:scale-105 cursor-pointer">
-                <CardContent className="pt-6">
-                  <div className="flex items-center gap-4">
-                    <div className="p-3 bg-accent-foreground/10 rounded-lg">
-                      <BarChart3 className="h-6 w-6" />
-                    </div>
-                    <div>
-                      <h4 className="font-semibold">View Analytics</h4>
-                      <p className="text-sm opacity-90">
-                        Analyze your speaking performance
-                      </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                      <span className="inline-flex items-center gap-1.5">
+                        <CalendarDays className="h-4 w-4" />
+                        {formatDateTime(session.scheduledFor)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Timer className="h-4 w-4" />
+                        {session.gracePeriod} min grace
+                      </span>
                     </div>
                   </div>
-                </CardContent>
-              </Card>
-            </div>
-          </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xl font-semibold">Recent Sessions</h3>
-              {sessions.length > 3 && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowAllSessions(!showAllSessions)}
-                >
-                  {showAllSessions ? "Show Less" : "View All"}
-                </Button>
-              )}
-            </div>
-            <div className="space-y-4">
-              {displayedSessions.length > 0 ? (
-                displayedSessions.map((session) => (
-                  <Card
-                    key={session._id}
-                    className="bg-gradient-card border shadow-card hover:shadow-lg transition-all duration-300 cursor-pointer"
-                    onClick={() => handleSessionClick(session)}
-                  >
-                    <CardContent className="pt-6 flex items-center justify-between">
-                      <div className="flex-1">
-                        <h4 className="font-semibold">{session.title}</h4>
-                        <div className="flex items-center flex-wrap gap-4 text-sm text-muted-foreground mt-2">
-                          <div className="flex items-center gap-1">
-                            <Calendar className="h-4 w-4" />
-                            {new Date(session.scheduledFor).toLocaleString([], {
-                              dateStyle: "medium",
-                              timeStyle: "short",
-                            })}
-                          </div>
-                          <Badge
-                            variant={
-                              session.status === "active"
-                                ? "destructive"
-                                : session.status === "upcoming"
-                                ? "default"
-                                : "secondary"
-                            }
-                          >
-                            {session.status}
-                          </Badge>
-                          <span className="text-xs text-muted-foreground">
-                            Grace: {session.gracePeriod} min
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <div className="text-right mr-4 hidden sm:block">
-                          <p className="text-sm text-muted-foreground">
-                            Session Code
-                          </p>
-                          <p className="text-2xl font-bold text-primary">
-                            {session.sessionCode}
-                          </p>
-                        </div>
-                        {session.status === "upcoming" && (
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            onClick={(e) => openUpdateModal(e, session)}
-                          >
-                            <Edit className="h-4 w-4" />
-                          </Button>
-                        )}
+                  <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
+                    <div className="sm:text-right">
+                      <p className="eyebrow">Code</p>
+                      <p className="code-digits text-xl text-primary">
+                        {session.sessionCode}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {session.status !== "completed" && (
                         <Button
-                          variant="destructive"
-                          size="icon"
-                          onClick={(e) => handleDeleteSession(e, session._id)}
+                          variant={session.status === "active" ? "default" : "outline"}
+                          onClick={() =>
+                            navigate(`/session/${session.sessionCode}/dashboard`)
+                          }
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Radio />
+                          {session.status === "active" ? "Open live view" : "Open stage"}
                         </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))
-              ) : (
-                <Card className="bg-gradient-card border shadow-card text-center">
-                  <CardContent className="pt-6">
-                    <p className="text-muted-foreground">
-                      You have no recent sessions.
-                    </p>
-                    <Link to="/create-session">
-                      <Button variant="link" className="mt-2">
-                        Create one now
+                      )}
+                      {session.status === "upcoming" && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => openEdit(session)}
+                          aria-label={`Edit ${session.title}`}
+                        >
+                          <Pencil />
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-muted-foreground hover:bg-losing/10 hover:text-losing"
+                        onClick={() => setDeleting(session)}
+                        aria-label={`Delete ${session.title}`}
+                      >
+                        <Trash2 />
                       </Button>
-                    </Link>
-                  </CardContent>
-                </Card>
-              )}
-            </div>
+                    </div>
+                  </div>
+                </article>
+              ))
+            )}
           </div>
-        </main>
-      </div>
+        </section>
+      </main>
 
-      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+      {/* Edit */}
+      <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Update Session</DialogTitle>
-            <DialogDescription>
-              Make changes to your upcoming session.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="title" className="text-right">
-                Title
-              </Label>
-              <Input
-                id="title"
-                value={updatedTitle}
-                onChange={(e) => setUpdatedTitle(e.target.value)}
-                className="col-span-3"
+          <form onSubmit={handleUpdate} noValidate>
+            <DialogHeader>
+              <DialogTitle>Edit session</DialogTitle>
+              <DialogDescription>
+                You can change a session until you start it.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="py-5">
+              <SessionFields
+                values={editValues}
+                onChange={setEditValues}
+                idPrefix="edit"
               />
             </div>
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="date" className="text-right">
-                Date
-              </Label>
-              <Input
-                id="date"
-                type="date"
-                value={updatedDate}
-                min={today}
-                onChange={(e) => setUpdatedDate(e.target.value)}
-                className="col-span-3"
-              />
-            </div>
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="time" className="text-right">
-                Time
-              </Label>
-              <Input
-                id="time"
-                type="time"
-                value={updatedTime}
-                min={minTime}
-                onChange={(e) => setUpdatedTime(e.target.value)}
-                className="col-span-3"
-              />
-            </div>
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="gracePeriod" className="text-right">
-                Grace Period
-              </Label>
-              <Select
-                value={updatedGracePeriod}
-                onValueChange={setUpdatedGracePeriod}
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setEditing(null)}
               >
-                <SelectTrigger className="col-span-3">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="5">5 minutes</SelectItem>
-                  <SelectItem value="10">10 minutes</SelectItem>
-                  <SelectItem value="15">15 minutes</SelectItem>
-                  <SelectItem value="20">20 minutes</SelectItem>
-                  <SelectItem value="30">30 minutes</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setIsModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleUpdateSession}
-              variant="outline"
-              disabled={!updatedTitle.trim() || !updatedDate || !updatedTime}
-            >
-              Save Changes
-            </Button>
-          </DialogFooter>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={!isSessionFormComplete(editValues) || isSaving}
+              >
+                {isSaving && <Loader2 className="animate-spin" />}
+                Save changes
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
-    </>
+
+      {/* Delete */}
+      <AlertDialog
+        open={!!deleting}
+        onOpenChange={(open) => !open && !isDeleting && setDeleting(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this session?</AlertDialogTitle>
+            <AlertDialogDescription>
+              "{deleting?.title}" and its code {deleting?.sessionCode} will be
+              removed for good.
+              {deleting?.status === "active" &&
+                " It is live right now: everyone in the audience will be disconnected."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={isDeleting}
+              onClick={(event) => {
+                event.preventDefault();
+                handleDelete();
+              }}
+            >
+              {isDeleting && <Loader2 className="animate-spin" />}
+              Delete session
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 };
 

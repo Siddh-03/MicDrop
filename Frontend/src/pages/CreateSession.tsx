@@ -1,217 +1,148 @@
-import { useState, useMemo } from "react"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { ThemeToggle } from "@/components/theme-toggle"
-import { Mic, ArrowLeft, Clock, Settings, CheckCircle, Calendar } from "lucide-react"
-import { Link, useNavigate } from "react-router-dom"
-import { useToast } from "@/components/ui/use-toast"
+import { FormEvent, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowLeft, CheckCircle2, Loader2, Radio } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/use-toast";
+import SessionFields from "@/components/SessionFields";
+import {
+  emptySessionForm,
+  isSessionFormComplete,
+  SessionFormValues,
+} from "@/lib/session-form";
+import SessionShare from "@/components/SessionShare";
+import { apiFetch, errorMessage } from "@/lib/api";
+import { combineDateAndTime, formatDateTime } from "@/lib/datetime";
+import type { Session } from "@/lib/session";
 
-import { API_BASE_URL, errorMessage } from "@/lib/api";
-import { combineDateAndTime, toDateInputValue, toTimeInputValue } from "@/lib/datetime";
+const NEXT_STEPS = [
+  "You get a 6-digit code and a QR code for your first slide.",
+  "The audience joins on their phones and waits in a lobby.",
+  "You press Start when you begin talking.",
+  "After the grace period, voting opens and your gauge comes alive.",
+];
 
 const CreateSession = () => {
-  const [sessionTitle, setSessionTitle] = useState("")
-  const [gracePeriod, setGracePeriod] = useState("15")
-  const [sessionDate, setSessionDate] = useState("")
-  const [sessionTime, setSessionTime] = useState("")
-  const [isCreating, setIsCreating] = useState(false)
-  const [sessionCreated, setSessionCreated] = useState(false)
-  const [sessionCode, setSessionCode] = useState("")
-  const navigate = useNavigate()
-  const { toast } = useToast()
+  const navigate = useNavigate();
+  const { toast } = useToast();
 
-  // Date/Time validation logic
-  const now = new Date();
-  const today = toDateInputValue(now);
-  now.setMinutes(now.getMinutes() + 1);
-  const currentTime = toTimeInputValue(now);
-  const minTime = useMemo(() => {
-    return sessionDate === today ? currentTime : "";
-  }, [sessionDate, today, currentTime]);
+  const [values, setValues] = useState<SessionFormValues>(emptySessionForm);
+  const [isCreating, setIsCreating] = useState(false);
+  const [created, setCreated] = useState<Session | null>(null);
 
-  const handleCreateSession = async () => {
-    setIsCreating(true)
-    const scheduledFor = combineDateAndTime(sessionDate, sessionTime);
+  const handleCreateSession = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!isSessionFormComplete(values)) return;
 
+    setIsCreating(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/sessions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
+      const session = await apiFetch<Session>("/api/sessions", {
+        method: "POST",
+        body: {
+          title: values.title.trim(),
+          scheduledFor: combineDateAndTime(values.date, values.time).toISOString(),
+          gracePeriod: Number(values.gracePeriod),
         },
-        body: JSON.stringify({ 
-          title: sessionTitle, 
-          scheduledFor: scheduledFor.toISOString(),
-          gracePeriod: Number(gracePeriod)
-        }),
-        credentials: 'include',
       });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Failed to create session.');
-      }
-
-      setSessionCode(data.sessionCode); 
-      setSessionCreated(true);
-      toast({ title: "Success!", description: "Session created successfully." });
+      setCreated(session);
     } catch (error) {
       toast({
         variant: "destructive",
-        title: "Creation Failed",
+        title: "Could not create the session",
         description: errorMessage(error),
       });
     } finally {
       setIsCreating(false);
     }
-  }
+  };
 
-  const handleStartSession = () => {
-    navigate(`/session/${sessionCode}/dashboard`)
-  }
-
-  if (sessionCreated) {
+  if (created) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-background via-muted/30 to-primary/10">
-        <main className="max-w-lg mx-auto px-6 py-8">
-          <Card className="bg-gradient-card border shadow-glow">
-            <CardHeader className="text-center">
-              <div className="mx-auto mb-4 p-4 bg-green-500/20 rounded-full w-fit">
-                <CheckCircle className="h-8 w-8 text-green-500" />
-              </div>
-              <CardTitle className="text-2xl text-green-600">Session Created!</CardTitle>
-              <CardDescription>
-                Your session "{sessionTitle}" is ready to go
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="text-center p-6 bg-primary/10 rounded-lg">
-                <p className="text-sm text-muted-foreground mb-2">Session Code</p>
-                <div className="text-4xl font-mono font-bold text-primary tracking-widest">
-                  {sessionCode}
-                </div>
-                <p className="text-sm text-muted-foreground mt-2">
-                  Share this code with your audience
-                </p>
-              </div>
-              <div className="space-y-4">
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Grace Period:</span>
-                  <span className="font-medium">{gracePeriod} minutes</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Status:</span>
-                  <span className="font-medium text-yellow-600">Waiting to start</span>
-                </div>
-              </div>
-              <Button 
-                onClick={handleStartSession}
+      <div className="spotlight min-h-[calc(100vh-4rem)]">
+        <main className="mx-auto max-w-2xl px-6 py-10 sm:py-16">
+          <div className="surface animate-rise p-6 text-center sm:p-10">
+            <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-engaged/15 text-engaged">
+              <CheckCircle2 className="h-7 w-7" />
+            </div>
+            <h1 className="mt-5 text-3xl font-extrabold">Your session is ready</h1>
+            <p className="mt-2 text-muted-foreground">
+              "{created.title}" · {formatDateTime(created.scheduledFor)} ·{" "}
+              {created.gracePeriod} min grace period
+            </p>
+
+            <div className="my-8 rounded-2xl border bg-muted/40 p-6">
+              <SessionShare sessionCode={created.sessionCode} />
+            </div>
+
+            <div className="flex flex-col justify-center gap-3 sm:flex-row">
+              <Button
                 variant="hero"
                 size="lg"
-                className="w-full"
+                onClick={() => navigate(`/session/${created.sessionCode}/dashboard`)}
               >
-                Go to Live Dashboard
+                <Radio />
+                Open the stage view
               </Button>
-              <div className="text-center">
-                <Link to="/dashboard" className="text-sm text-muted-foreground hover:text-primary">
-                  Back to Dashboard
-                </Link>
-              </div>
-            </CardContent>
-          </Card>
+              <Button asChild variant="outline" size="lg">
+                <Link to="/dashboard">Back to dashboard</Link>
+              </Button>
+            </div>
+            <p className="mt-4 text-sm text-muted-foreground">
+              Nothing goes live until you press Start in the stage view.
+            </p>
+          </div>
         </main>
       </div>
-    )
+    );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-muted/30 to-primary/10">
-      
-      <main className="max-w-lg mx-auto px-6 py-8">
-        <Card className="bg-gradient-card border shadow-card">
-          <CardHeader className="text-center">
-            <div className="mx-auto mb-4 p-4 bg-primary/20 rounded-full w-fit">
-              <Settings className="h-8 w-8 text-primary" />
-            </div>
-            <CardTitle className="text-2xl">Create New Session</CardTitle>
-            <CardDescription>
-              Set up your presentation for real-time audience feedback
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="space-y-2">
-              <Label htmlFor="sessionTitle">Session Title</Label>
-              <Input
-                id="sessionTitle"
-                type="text"
-                placeholder="e.g., Product Launch Presentation"
-                value={sessionTitle}
-                onChange={(e) => setSessionTitle(e.target.value)}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                    <Label htmlFor="sessionDate">Date</Label>
-                    <div className="relative">
-                        <Calendar className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                        <Input id="sessionDate" type="date" className="pl-10" value={sessionDate} min={today} onChange={(e) => setSessionDate(e.target.value)} />
-                    </div>
-                </div>
-                <div className="space-y-2">
-                    <Label htmlFor="sessionTime">Time</Label>
-                    <div className="relative">
-                        <Clock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                        <Input id="sessionTime" type="time" className="pl-10" value={sessionTime} min={minTime} onChange={(e) => setSessionTime(e.target.value)} />
-                    </div>
-                </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="gracePeriod">Grace Period</Label>
-              <Select value={gracePeriod} onValueChange={setGracePeriod}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="5">5 minutes</SelectItem>
-                  <SelectItem value="10">10 minutes</SelectItem>
-                  <SelectItem value="15">15 minutes</SelectItem>
-                  <SelectItem value="20">20 minutes</SelectItem>
-                  <SelectItem value="30">30 minutes</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="p-4 bg-muted/50 rounded-lg">
-              <div className="flex items-start gap-3">
-                <Clock className="h-5 w-5 text-primary mt-0.5" />
-                <div>
-                  <h4 className="font-medium text-sm mb-1">How it works</h4>
-                  <ul className="text-xs text-muted-foreground space-y-1">
-                    <li>1. Your session gets a unique 6-digit code</li>
-                    <li>2. Audience joins using the code</li>
-                    <li>3. Grace period gives you time to start</li>
-                    <li>4. Real-time feedback begins automatically</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-            <Button 
-              onClick={handleCreateSession}
-              disabled={!sessionTitle.trim() || !sessionDate || !sessionTime || isCreating}
-              variant="speaker"
+    <div className="spotlight min-h-[calc(100vh-4rem)]">
+      <main className="mx-auto max-w-5xl px-6 py-8 sm:py-12">
+        <Link
+          to="/dashboard"
+          className="inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Dashboard
+        </Link>
+
+        <div className="mt-6 grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
+          <form onSubmit={handleCreateSession} className="surface p-6 sm:p-8">
+            <h1 className="text-3xl font-extrabold">New session</h1>
+            <p className="mb-8 mt-2 text-muted-foreground">
+              Set it up now, go live when you step on stage.
+            </p>
+
+            <SessionFields values={values} onChange={setValues} idPrefix="create" />
+
+            <Button
+              type="submit"
               size="lg"
-              className="w-full"
+              className="mt-8 w-full"
+              disabled={!isSessionFormComplete(values) || isCreating}
             >
-              {isCreating ? "Creating Session..." : "Create Session"}
+              {isCreating && <Loader2 className="animate-spin" />}
+              {isCreating ? "Creating session..." : "Create session"}
             </Button>
-          </CardContent>
-        </Card>
+          </form>
+
+          <aside className="lg:pt-8">
+            <p className="eyebrow">What happens next</p>
+            <ol className="mt-4 space-y-4">
+              {NEXT_STEPS.map((step, index) => (
+                <li key={step} className="flex items-start gap-3">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-bold text-primary">
+                    {index + 1}
+                  </span>
+                  <span className="pt-0.5 text-muted-foreground">{step}</span>
+                </li>
+              ))}
+            </ol>
+          </aside>
+        </div>
       </main>
     </div>
-  )
-}
+  );
+};
 
-export default CreateSession
+export default CreateSession;
