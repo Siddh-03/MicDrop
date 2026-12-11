@@ -1,212 +1,302 @@
-import { Button } from "@/components/ui/button";
+import { FormEvent, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Mic,
-  Users,
-  TrendingUp,
   ArrowRight,
-  Clock,
-  Vote,
-  Zap,
+  BellRing,
+  EyeOff,
+  QrCode,
+  Smartphone,
+  ThumbsDown,
+  ThumbsUp,
+  Timer,
+  Users,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import EngagementGauge from "@/components/EngagementGauge";
+import Footer from "@/components/Footer";
+import { LiveDot } from "@/components/StatusBadge";
+import { useAuth } from "@/context/AuthContext";
+import { getEngagement, SESSION_CODE_LENGTH } from "@/lib/session";
+
+// Scripted numbers for the preview card in the hero: a talk that dips and
+// then wins the room back.
+const PREVIEW_FRAMES = [
+  { positive: 41, negative: 9 },
+  { positive: 38, negative: 13 },
+  { positive: 31, negative: 21 },
+  { positive: 22, negative: 31 },
+  { positive: 19, negative: 35 },
+  { positive: 27, negative: 27 },
+  { positive: 36, negative: 18 },
+  { positive: 44, negative: 10 },
+];
+
+const HeroPreview = () => {
+  const [frame, setFrame] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(
+      () => setFrame((current) => (current + 1) % PREVIEW_FRAMES.length),
+      2400
+    );
+    return () => clearInterval(timer);
+  }, []);
+
+  const { positive, negative } = PREVIEW_FRAMES[frame];
+  const engagement = getEngagement(positive, negative);
+  const total = positive + negative;
+
+  return (
+    <div
+      className="surface relative mx-auto w-full max-w-md p-6 shadow-glow"
+      aria-hidden="true"
+    >
+      <div className="flex items-center justify-between">
+        <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-losing">
+          <LiveDot /> Live
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+          <Users className="h-4 w-4" /> 58 in the room
+        </span>
+      </div>
+
+      <EngagementGauge engagement={engagement} className="mt-6 max-w-xs" />
+      <p className="mt-3 text-center font-display text-lg font-semibold">
+        {engagement.label}
+      </p>
+
+      <div className="mt-5 flex h-3 overflow-hidden rounded-full bg-muted">
+        <div
+          className="bg-engaged transition-all duration-700"
+          style={{ width: `${(positive / total) * 100}%` }}
+        />
+        <div
+          className="bg-losing transition-all duration-700"
+          style={{ width: `${(negative / total) * 100}%` }}
+        />
+      </div>
+      <div className="mt-2 flex justify-between text-sm">
+        <span className="inline-flex items-center gap-1.5 text-engaged">
+          <ThumbsUp className="h-4 w-4" /> {positive} engaged
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-losing">
+          {negative} losing me <ThumbsDown className="h-4 w-4" />
+        </span>
+      </div>
+    </div>
+  );
+};
+
+const STEPS = [
+  {
+    title: "Create a session",
+    text: "Give your talk a title and a start time. You get a 6-digit code and a QR code to put on your first slide.",
+  },
+  {
+    title: "The room joins in seconds",
+    text: "People scan or type the code on their phone. No app, no account, no names.",
+  },
+  {
+    title: "Read the room while you talk",
+    text: "Two buttons for them, one gauge for you. If the room starts slipping away, you know right then.",
+  },
+];
+
+const FEATURES = [
+  {
+    icon: Timer,
+    title: "A grace period to warm up",
+    text: "Voting stays locked for the first minutes of your talk, so nobody judges your opening line.",
+  },
+  {
+    icon: EyeOff,
+    title: "Anonymous by design",
+    text: "The audience never signs in. You see totals, never who pressed what.",
+  },
+  {
+    icon: BellRing,
+    title: "An alert only you can see",
+    text: "When engagement falls under 40%, your screen tells you. The audience sees nothing.",
+  },
+  {
+    icon: Smartphone,
+    title: "Built for phones",
+    text: "Two thumb-sized buttons. People can change their vote as often as the talk changes.",
+  },
+  {
+    icon: QrCode,
+    title: "Scan and you're in",
+    text: "Every session comes with a QR code that opens the voting page directly.",
+  },
+  {
+    icon: Users,
+    title: "Tells you why",
+    text: "A \"losing me\" vote can carry a reason: too fast, unclear, hard to hear. You get the tally live.",
+  },
+];
 
 const Landing = () => {
+  const navigate = useNavigate();
+  const { authState } = useAuth();
+  const [code, setCode] = useState("");
+
+  const hostPath =
+    authState.status === "authenticated" ? "/create-session" : "/auth/signup";
+
+  const handleJoin = (event: FormEvent) => {
+    event.preventDefault();
+    navigate(code ? `/join?code=${code}` : "/join");
+  };
+
   return (
-    <>
-      <div className="min-h-screen bg-gradient-hero relative overflow-hidden">
-        {/* Background decoration */}
-        <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-transparent to-accent/20" />
-        <div className="absolute top-20 left-10 w-72 h-72 bg-primary/10 rounded-full blur-3xl animate-float" />
-        <div
-          className="absolute bottom-20 right-10 w-96 h-96 bg-accent/10 rounded-full blur-3xl animate-float"
-          style={{ animationDelay: "1s" }}
-        />
-
-        {/* Main Content */}
-        <main className="relative z-10 max-w-6xl mx-auto px-6 py-12">
-          {/* Hero Section */}
-          <div className="text-center mb-16">
-            <h1 className="text-5xl md:text-7xl font-bold text-primary-foreground mb-6 leading-tight">
-              MicDrop🎤
+    <div>
+      {/* Hero: always lit like a stage, whatever the theme. */}
+      <section className="dark stage spotlight relative overflow-hidden">
+        <div className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-16 md:py-24 lg:grid-cols-[1.1fr_0.9fr]">
+          <div className="animate-rise">
+            <p className="eyebrow">Live audience feedback for speakers</p>
+            <h1 className="mt-4 text-5xl font-extrabold leading-[1.02] sm:text-6xl lg:text-7xl">
+              Earn it.
+              <br />
+              <span className="text-gradient">Or we'll drop it for you.</span>
             </h1>
-            <p className="text-xl md:text-2xl text-primary-foreground/90 mb-8 max-w-2xl mx-auto leading-relaxed">
-              Earn it. Or we'll drop it for you.
+            <p className="mt-6 max-w-xl text-lg text-muted-foreground">
+              MicDrop shows you, second by second, whether the room is still
+              with you. Your audience taps <strong className="text-engaged">Engaged</strong> or{" "}
+              <strong className="text-losing">Losing me</strong> on their phones.
+              You see it on stage and fix it before the talk is over.
             </p>
-            <p className="text-lg text-primary-foreground/80 mb-12 max-w-3xl mx-auto">
-              Real-time feedback tool for speakers. Get honest, anonymous
-              feedback to improve your presentations and save everyone's time.
-            </p>
-          </div>
 
-          {/* Action Cards */}
-          <div className="grid md:grid-cols-2 gap-8 mb-16">
-            <Card className="bg-card/10 backdrop-blur-md border-primary-foreground/20 hover:bg-card/15 transition-all duration-300 hover:scale-105 hover:shadow-glow">
-              <CardHeader className="text-center pb-4">
-                <div className="mx-auto mb-4 p-4 bg-primary-foreground/10 rounded-full w-fit">
-                  <Users className="h-8 w-8 text-primary" />
-                </div>
-                <CardTitle className="text-2xl text-primary-foreground mb-2 [text-shadow:0_1px_3px_rgb(0_0_0_/_0.2)]">
-                  For Speakers & Organizers
-                </CardTitle>
-                <CardDescription className="text-primary-foreground/80 text-base [text-shadow:0_1px_3px_rgb(0_0_0_/_0.2)]">
-                  Create sessions, track engagement, and get real-time feedback
-                  during your presentations
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="text-center">
-                <Link to="/auth/login">
-                  <Button
-                    variant="secondary"
-                    size="lg"
-                    className="w-full text-lg py-6"
-                  >
-                    Create a Session
-                    <ArrowRight className="ml-2 h-5 w-5" />
-                  </Button>
+            <div className="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center">
+              <Button asChild variant="hero" size="xl">
+                <Link to={hostPath}>
+                  Host a session
+                  <ArrowRight />
                 </Link>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-card/10 backdrop-blur-md border-primary-foreground/20 hover:bg-card/15 transition-all duration-300 hover:scale-105 hover:shadow-glow">
-              <CardHeader className="text-center pb-4">
-                <div className="mx-auto mb-4 p-4 bg-accent/20 rounded-full w-fit">
-                  <Vote className="h-8 w-8 text-primary-foreground" />
-                </div>
-                <CardTitle className="text-2xl text-primary-foreground mb-2 [text-shadow:0_1px_3px_rgb(0_0_0_/_0.2)]">
-                  For Audience Members
-                </CardTitle>
-                <CardDescription className="text-primary-foreground/80 text-base [text-shadow:0_1px_3px_rgb(0_0_0_/_0.2)]">
-                  Join live sessions and provide anonymous feedback to help
-                  speakers improve
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="text-center">
-                <Link to="/join">
-                  <Button
-                    variant="audience"
-                    size="lg"
-                    className="w-full text-lg py-6"
-                  >
-                    Join a Session
-                    <ArrowRight className="ml-2 h-5 w-5" />
-                  </Button>
-                </Link>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* How it Works */}
-          <div className="text-center mb-16">
-            <h2 className="text-3xl md:text-4xl font-bold text-primary-foreground mb-12">
-              How MicDrop Works
-            </h2>
-            <div className="grid md:grid-cols-3 gap-8">
-              <div className="text-center">
-                <div className="mx-auto mb-6 p-4 bg-primary-foreground/10 rounded-full w-fit backdrop-blur-sm">
-                  <Mic className="h-8 w-8 text-primary-foreground" />
-                </div>
-                <h3 className="text-xl font-semibold text-primary-foreground mb-3">
-                  1. Create
-                </h3>
-                <p className="text-primary-foreground/80">
-                  Speakers set up a session with a grace period and get a unique
-                  code
-                </p>
-              </div>
-              <div className="text-center">
-                <div className="mx-auto mb-6 p-4 bg-primary-foreground/10 rounded-full w-fit backdrop-blur-sm">
-                  <Vote className="h-8 w-8 text-primary-foreground" />
-                </div>
-                <h3 className="text-xl font-semibold text-primary-foreground mb-3">
-                  2. Vote
-                </h3>
-                <p className="text-primary-foreground/80">
-                  Audience members join anonymously and vote "Engaged" or
-                  "Losing Me"
-                </p>
-              </div>
-              <div className="text-center">
-                <div className="mx-auto mb-6 p-4 bg-primary-foreground/10 rounded-full w-fit backdrop-blur-sm">
-                  <TrendingUp className="h-8 w-8 text-primary-foreground" />
-                </div>
-                <h3 className="text-xl font-semibold text-primary-foreground mb-3">
-                  3. React
-                </h3>
-                <p className="text-primary-foreground/80">
-                  Speakers get real-time feedback and alerts when engagement
-                  drops
-                </p>
-              </div>
+              </Button>
+              <span className="text-center text-sm text-muted-foreground sm:text-left">
+                Free. Takes about a minute.
+              </span>
             </div>
+
+            <form
+              onSubmit={handleJoin}
+              className="mt-10 max-w-md rounded-2xl border bg-card/70 p-4 backdrop-blur"
+            >
+              <label
+                htmlFor="hero-code"
+                className="text-sm font-semibold text-foreground"
+              >
+                In the audience? Enter the code on the screen.
+              </label>
+              <div className="mt-3 flex gap-2">
+                <Input
+                  id="hero-code"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="123456"
+                  maxLength={SESSION_CODE_LENGTH}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                  className="code-digits h-12 text-center text-xl md:text-xl"
+                  aria-describedby="hero-code-hint"
+                />
+                <Button type="submit" variant="engaged" size="lg">
+                  Join
+                </Button>
+              </div>
+              <p id="hero-code-hint" className="mt-2 text-xs text-muted-foreground">
+                No sign-up. Your votes are anonymous.
+              </p>
+            </form>
           </div>
 
-          {/* Features */}
-          <div className="grid md:grid-cols-3 gap-6 mb-16">
-            <Card className="bg-card/5 backdrop-blur-sm border-primary-foreground/10 text-center">
-              <CardContent className="pt-6">
-                <Clock className="h-8 w-8 text-primary-foreground mx-auto mb-4" />
-                <h3 className="text-lg font-semibold text-primary-foreground mb-2">
-                  Grace Period
-                </h3>
-                <p className="text-primary-foreground/70 text-sm">
-                  Set a buffer time before feedback starts
-                </p>
-              </CardContent>
-            </Card>
-            <Card className="bg-card/5 backdrop-blur-sm border-primary-foreground/10 text-center">
-              <CardContent className="pt-6">
-                <Zap className="h-8 w-8 text-primary-foreground mx-auto mb-4" />
-                <h3 className="text-lg font-semibold text-primary-foreground mb-2">
-                  Real-time
-                </h3>
-                <p className="text-primary-foreground/70 text-sm">
-                  Instant feedback as your talk progresses
-                </p>
-              </CardContent>
-            </Card>
-            <Card className="bg-card/5 backdrop-blur-sm border-primary-foreground/10 text-center">
-              <CardContent className="pt-6">
-                <Users className="h-8 w-8 text-primary-foreground mx-auto mb-4" />
-                <h3 className="text-lg font-semibold text-primary-foreground mb-2">
-                  Anonymous
-                </h3>
-                <p className="text-primary-foreground/70 text-sm">
-                  Honest feedback without fear of judgment
-                </p>
-              </CardContent>
-            </Card>
+          <div className="animate-rise [animation-delay:120ms]">
+            <HeroPreview />
+            <p className="mt-4 text-center text-sm text-muted-foreground">
+              What the speaker sees during the talk
+            </p>
           </div>
-        </main>
+        </div>
+      </section>
 
-        {/* Footer */}
-        <footer className="relative z-10 text-center py-8 px-6 border-t border-primary-foreground/10">
-          <div className="flex justify-center gap-8">
-            <Link
-              to="/about"
-              className="text-primary-foreground/80 hover:text-primary-foreground transition-colors"
-            >
-              About
-            </Link>
-            <Link
-              to="/faq"
-              className="text-primary-foreground/80 hover:text-primary-foreground transition-colors"
-            >
-              FAQ
-            </Link>
+      {/* How it works */}
+      <section className="mx-auto max-w-6xl px-6 py-16 md:py-20">
+        <p className="eyebrow">How it works</p>
+        <h2 className="mt-2 text-3xl font-bold sm:text-4xl">
+          From first slide to honest feedback in three steps
+        </h2>
+        <ol className="mt-10 grid gap-6 md:grid-cols-3">
+          {STEPS.map((step, index) => (
+            <li key={step.title} className="surface p-6">
+              <span className="font-display text-5xl font-extrabold text-primary/30">
+                {index + 1}
+              </span>
+              <h3 className="mt-3 text-xl font-semibold">{step.title}</h3>
+              <p className="mt-2 text-muted-foreground">{step.text}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {/* Features */}
+      <section className="border-y border-border/70 bg-muted/40">
+        <div className="mx-auto max-w-6xl px-6 py-16 md:py-20">
+          <p className="eyebrow">Why speakers use it</p>
+          <h2 className="mt-2 max-w-2xl text-3xl font-bold sm:text-4xl">
+            Feedback forms arrive a week late. This arrives mid-sentence.
+          </h2>
+          <div className="mt-10 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+            {FEATURES.map(({ icon: Icon, title, text }) => (
+              <div key={title}>
+                <div className="grid h-11 w-11 place-items-center rounded-xl bg-primary/15 text-primary">
+                  <Icon className="h-5 w-5" />
+                </div>
+                <h3 className="mt-4 text-lg font-semibold">{title}</h3>
+                <p className="mt-1.5 text-muted-foreground">{text}</p>
+              </div>
+            ))}
           </div>
-          <p className="text-primary-foreground/60 text-sm mt-4">
-            © 2024 MicDrop. Improving presentations, one feedback at a time.
-          </p>
-        </footer>
-      </div>
-    </>
+        </div>
+      </section>
+
+      {/* Two doors */}
+      <section className="mx-auto max-w-6xl px-6 py-16 md:py-20">
+        <div className="grid gap-6 md:grid-cols-2">
+          <div className="surface flex flex-col p-8">
+            <p className="eyebrow">For speakers and organisers</p>
+            <h2 className="mt-2 text-2xl font-bold">Run your next talk with a live gauge</h2>
+            <p className="mt-2 flex-1 text-muted-foreground">
+              Lectures, pitches, workshops, conference talks. Create a session,
+              share the code, and watch the room.
+            </p>
+            <Button asChild size="lg" className="mt-6 self-start">
+              <Link to={hostPath}>
+                Create a session
+                <ArrowRight />
+              </Link>
+            </Button>
+          </div>
+          <div className="surface flex flex-col p-8">
+            <p className="eyebrow">For the audience</p>
+            <h2 className="mt-2 text-2xl font-bold">Got a code? You're ten seconds away</h2>
+            <p className="mt-2 flex-1 text-muted-foreground">
+              Type the code, pick a button. You can change your mind as often
+              as you like, and nobody knows it was you.
+            </p>
+            <Button asChild variant="engaged" size="lg" className="mt-6 self-start">
+              <Link to="/join">
+                Join a session
+                <ArrowRight />
+              </Link>
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      <Footer />
+    </div>
   );
 };
 

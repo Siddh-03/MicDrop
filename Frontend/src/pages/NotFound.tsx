@@ -1,20 +1,23 @@
 import { Link } from "react-router-dom";
+import { MicOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { MessageState } from "@/components/PageState";
 
-const NotFound = () => {
-  return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center bg-background px-6">
-      <div className="text-center">
-        <h1 className="text-4xl font-bold mb-4">404</h1>
-        <p className="text-xl text-muted-foreground mb-6">
-          Oops! Page not found
-        </p>
-        <Button asChild variant="outline">
-          <Link to="/">Return to Home</Link>
-        </Button>
-      </div>
-    </div>
-  );
-};
+const NotFound = () => (
+  <div className="spotlight flex min-h-[calc(100vh-4rem)] items-center justify-center">
+    <MessageState
+      icon={<MicOff />}
+      title="This page dropped the mic"
+      description="Error 404: the page you're looking for doesn't exist or has moved."
+    >
+      <Button asChild size="lg">
+        <Link to="/">Back to home</Link>
+      </Button>
+      <Button asChild variant="outline" size="lg">
+        <Link to="/join">Join a session</Link>
+      </Button>
+    </MessageState>
+  </div>
+);
 
 export default NotFound;

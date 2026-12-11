@@ -1,123 +1,166 @@
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Users, Loader2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useToast } from "@/components/ui/use-toast";
+import { AlertCircle, ArrowRight, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSlot,
+} from "@/components/ui/input-otp";
+import { apiFetch, errorMessage } from "@/lib/api";
+import { PublicSession, SESSION_CODE_LENGTH } from "@/lib/session";
 
-import { API_BASE_URL, errorMessage } from "@/lib/api";
+const digitsOnly = (value: string) =>
+  value.replace(/\D/g, "").slice(0, SESSION_CODE_LENGTH);
 
 const JoinSession = () => {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   // The QR code shown by the speaker links to /join?code=123456
-  const [sessionCode, setSessionCode] = useState(() =>
-    (searchParams.get("code") || "").replace(/\D/g, "").slice(0, 6)
-  );
+  const codeFromLink = digitsOnly(searchParams.get("code") || "");
+
+  const [sessionCode, setSessionCode] = useState(codeFromLink);
   const [isLoading, setIsLoading] = useState(false);
-  const navigate = useNavigate();
-  const { toast } = useToast();
+  const [error, setError] = useState<string | null>(null);
+  const autoJoined = useRef(false);
 
-  const handleJoinSession = async () => {
-    if (!sessionCode.trim() || sessionCode.length < 6) return;
-
-    setIsLoading(true);
-    try {
-      // Sessions that have not started yet can be joined too: the voting
-      // page keeps the audience in a waiting room until the speaker goes live.
-      const response = await fetch(
-        `${API_BASE_URL}/api/sessions/public/${sessionCode}`
-      );
-      const data = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        throw new Error(data?.message || 'Failed to join session.');
+  const join = useCallback(
+    async (code: string) => {
+      if (code.length < SESSION_CODE_LENGTH) return;
+      setIsLoading(true);
+      setError(null);
+      try {
+        // Sessions that have not started yet can be joined too: the voting
+        // page keeps the audience in a waiting room until the speaker goes live.
+        const session = await apiFetch<PublicSession>(
+          `/api/sessions/public/${code}`
+        );
+        if (session.status === "completed") {
+          setError("This session has already ended.");
+          return;
+        }
+        navigate(`/session/${code}/voting`);
+      } catch (err) {
+        setError(
+          errorMessage(err) === "Session not found."
+            ? "We can't find a session with that code. Check the screen and try again."
+            : errorMessage(err, "Could not join the session.")
+        );
+      } finally {
+        setIsLoading(false);
       }
-      if (data.status === 'completed') {
-        throw new Error('This session has already ended.');
-      }
+    },
+    [navigate]
+  );
 
-      navigate(`/session/${sessionCode}/voting`);
-    } catch (error) {
-      toast({
-        variant: "destructive",
-        title: "Could not join session",
-        description: errorMessage(error, 'Failed to join session.'),
-      });
-    } finally {
-      setIsLoading(false);
+  // Arriving from a QR code: go straight in.
+  useEffect(() => {
+    if (codeFromLink.length === SESSION_CODE_LENGTH && !autoJoined.current) {
+      autoJoined.current = true;
+      join(codeFromLink);
     }
+  }, [codeFromLink, join]);
+
+  const handleChange = (value: string) => {
+    const code = digitsOnly(value);
+    setSessionCode(code);
+    setError(null);
+    // Join as soon as the last digit is typed.
+    if (code.length === SESSION_CODE_LENGTH) join(code);
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-muted/30 to-accent/10">
-      <main className="max-w-md mx-auto px-6 py-12">
-        <Card className="bg-gradient-card border shadow-card">
-          <CardHeader className="text-center">
-            <div className="mx-auto mb-4 p-4 bg-accent/20 rounded-full w-fit">
-              <Users className="h-8 w-8 text-accent-foreground" />
-            </div>
-            <CardTitle className="text-2xl mb-2">Join Session</CardTitle>
-            <CardDescription>
-              Enter the 6-digit code from the speaker to join.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="space-y-2">
-              <Label htmlFor="sessionCode" className="text-sm font-medium">
-                Session Code
-              </Label>
-              <Input
-                id="sessionCode"
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder="123456"
-                value={sessionCode}
-                onChange={(e) => setSessionCode(e.target.value.replace(/\D/g, ""))}
-                className="text-center text-lg tracking-widest font-mono"
-                maxLength={6}
-                onKeyDown={(e) => e.key === 'Enter' && handleJoinSession()}
-              />
-            </div>
-            
-            <Button 
-              onClick={handleJoinSession}
-              disabled={sessionCode.length < 6 || isLoading}
-              variant="audience"
-              size="lg"
-              className="w-full"
+    <div className="spotlight min-h-[calc(100vh-4rem)]">
+      <main className="mx-auto flex max-w-md flex-col items-center px-6 py-12 text-center sm:py-20">
+        <p className="eyebrow">Audience</p>
+        <h1 className="mt-2 text-4xl font-extrabold sm:text-5xl">
+          Enter the code
+        </h1>
+        <p className="mt-3 text-muted-foreground">
+          It's the 6-digit number on the speaker's screen.
+        </p>
+
+        <form
+          className="mt-8 flex w-full flex-col items-center"
+          onSubmit={(e) => {
+            e.preventDefault();
+            join(sessionCode);
+          }}
+        >
+          <InputOTP
+            maxLength={SESSION_CODE_LENGTH}
+            value={sessionCode}
+            onChange={handleChange}
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoFocus
+            disabled={isLoading}
+            aria-label="Session code"
+            aria-invalid={!!error}
+            aria-describedby={error ? "join-error" : undefined}
+            containerClassName="justify-center"
+          >
+            <InputOTPGroup className="gap-1.5 sm:gap-2">
+              {Array.from({ length: SESSION_CODE_LENGTH }).map((_, index) => (
+                <InputOTPSlot
+                  key={index}
+                  index={index}
+                  className="h-14 w-11 rounded-xl border bg-card font-display text-2xl font-bold first:rounded-l-xl first:border-l last:rounded-r-xl sm:h-16 sm:w-14 sm:text-3xl"
+                />
+              ))}
+            </InputOTPGroup>
+          </InputOTP>
+
+          {error && (
+            <p
+              id="join-error"
+              role="alert"
+              className="mt-4 flex items-start gap-2 rounded-xl bg-losing/10 px-4 py-3 text-left text-sm font-medium text-losing"
             >
-              {isLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              {isLoading ? 'Validating...' : 'Join Session'}
-            </Button>
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              {error}
+            </p>
+          )}
 
-            <div className="text-center pt-4">
-              <p className="text-sm text-muted-foreground mb-2">
-                Don't have a session code?
-              </p>
-              <Link to="/" className="text-primary hover:underline text-sm">
-                Ask the speaker for the code
-              </Link>
-            </div>
-          </CardContent>
-        </Card>
+          <Button
+            type="submit"
+            variant="engaged"
+            size="xl"
+            className="mt-6 w-full"
+            disabled={sessionCode.length < SESSION_CODE_LENGTH || isLoading}
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="animate-spin" /> Joining...
+              </>
+            ) : (
+              <>
+                Join session <ArrowRight />
+              </>
+            )}
+          </Button>
+        </form>
 
-        <Card className="mt-8 bg-muted/50">
-          <CardContent className="pt-6">
-            <div className="text-center">
-              <h3 className="font-semibold mb-2">How it works</h3>
-              <p className="text-sm text-muted-foreground">
-                Once you join, you'll be able to provide anonymous feedback during the presentation. 
-                Vote "Engaged" when you're following along or "Losing Me" when you need clarification.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+        <div className="surface mt-10 w-full p-5 text-left">
+          <h2 className="font-display text-base font-semibold">
+            What happens next
+          </h2>
+          <ul className="mt-2 space-y-1.5 text-sm text-muted-foreground">
+            <li>You get two buttons: Engaged and Losing me.</li>
+            <li>Tap whichever is true right now. Change it whenever you like.</li>
+            <li>No account, no name. The speaker only sees totals.</li>
+          </ul>
+        </div>
+
+        <p className="mt-6 text-sm text-muted-foreground">
+          Giving the talk yourself?{" "}
+          <Link to="/auth/signup" className="font-semibold text-primary hover:underline">
+            Host a session
+          </Link>
+        </p>
       </main>
     </div>
-  )
-}
+  );
+};
 
 export default JoinSession;
