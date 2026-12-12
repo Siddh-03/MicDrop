@@ -172,30 +172,15 @@ const TimeSeriesChart = ({
 
               {/* Reference line */}
               {threshold && (
-                <g>
-                  <line
-                    x1={PAD.left}
-                    x2={width - PAD.right}
-                    y1={y(threshold.value)}
-                    y2={y(threshold.value)}
-                    className="stroke-muted-foreground"
-                    strokeWidth={1}
-                    strokeDasharray="4 4"
-                  />
-                  <text
-                    x={width - PAD.right}
-                    y={y(threshold.value) + 13}
-                    textAnchor="end"
-                    // A halo in the page colour keeps the label readable where
-                    // the series crosses it.
-                    paintOrder="stroke"
-                    strokeWidth={4}
-                    strokeLinejoin="round"
-                    className="fill-muted-foreground stroke-background text-[11px]"
-                  >
-                    {threshold.label}
-                  </text>
-                </g>
+                <line
+                  x1={PAD.left}
+                  x2={width - PAD.right}
+                  y1={y(threshold.value)}
+                  y2={y(threshold.value)}
+                  className="stroke-muted-foreground"
+                  strokeWidth={1}
+                  strokeDasharray="4 4"
+                />
               )}
 
               {/* Markers */}
@@ -231,6 +216,22 @@ const TimeSeriesChart = ({
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
+
+              {/* Reference line label: drawn after the series, with a halo in
+                  the page colour, so the line never runs through the text. */}
+              {threshold && (
+                <text
+                  x={width - PAD.right}
+                  y={y(threshold.value) + 13}
+                  textAnchor="end"
+                  paintOrder="stroke"
+                  strokeWidth={5}
+                  strokeLinejoin="round"
+                  className="fill-muted-foreground stroke-background text-[11px]"
+                >
+                  {threshold.label}
+                </text>
+              )}
 
               {/* Hover crosshair */}
               {active && (
