@@ -14,9 +14,9 @@ const QuestionsPanel = ({ questions, onUpdate }: QuestionsPanelProps) => {
   const answered = questions.filter((q) => q.answered);
 
   return (
-    <section className="surface p-5" aria-labelledby="questions-heading">
+    <section aria-labelledby="questions-heading">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 id="questions-heading" className="eyebrow">
+        <h3 id="questions-heading" className="text-lg font-bold">
           Questions from the room
         </h3>
         <p className="text-sm text-muted-foreground">
@@ -26,32 +26,30 @@ const QuestionsPanel = ({ questions, onUpdate }: QuestionsPanelProps) => {
       </div>
 
       {questions.length === 0 ? (
-        <p className="mt-4 text-sm text-muted-foreground">
+        <p className="mt-2 text-sm text-muted-foreground">
           No questions yet. Audience members can ask anonymously and upvote
           each other's questions, so the ones that matter rise to the top.
         </p>
       ) : (
-        <ul className="mt-4 space-y-2">
+        <ul className="mt-3 border-t">
           {[...open, ...answered].map((question) => (
             <li
               key={question.id}
               className={cn(
-                "flex items-start gap-3 rounded-xl border p-3",
-                question.answered && "bg-muted/50 text-muted-foreground"
+                "flex items-start gap-3 border-b py-3",
+                question.answered && "text-muted-foreground"
               )}
             >
               <span
-                className="flex w-11 shrink-0 flex-col items-center rounded-lg bg-primary/15 py-1 text-primary"
+                className="flex w-10 shrink-0 items-center gap-0.5 pt-1 font-display text-lg font-bold leading-none tabular-nums"
                 aria-label={`${question.votes} ${question.votes === 1 ? "upvote" : "upvotes"}`}
               >
                 <ArrowBigUp className="h-4 w-4" aria-hidden="true" />
-                <span className="font-display text-lg font-bold leading-none tabular-nums">
-                  {question.votes}
-                </span>
+                {question.votes}
               </span>
               <p
                 className={cn(
-                  "min-w-0 flex-1 break-words pt-1 text-base font-medium",
+                  "min-w-0 flex-1 break-words pt-0.5 text-base font-medium",
                   question.answered && "line-through decoration-1"
                 )}
               >
@@ -62,6 +60,7 @@ const QuestionsPanel = ({ questions, onUpdate }: QuestionsPanelProps) => {
                   <Button
                     variant="ghost"
                     size="icon"
+                    className="h-9 w-9"
                     onClick={() => onUpdate(question.id, "reopen")}
                     aria-label="Mark as not answered"
                     title="Mark as not answered"
@@ -81,7 +80,7 @@ const QuestionsPanel = ({ questions, onUpdate }: QuestionsPanelProps) => {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="text-muted-foreground hover:bg-losing/10 hover:text-losing"
+                  className="h-9 w-9 text-muted-foreground hover:text-losing"
                   onClick={() => onUpdate(question.id, "dismiss")}
                   aria-label="Remove question"
                   title="Remove question"

@@ -1,4 +1,3 @@
-import { CalendarDays, Clock } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -56,33 +55,27 @@ const SessionFields = ({
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-date`}>Date</Label>
-          <div className="relative">
-            <CalendarDays className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              id={`${idPrefix}-date`}
-              type="date"
-              required
-              className="h-12 pl-10"
-              min={today}
-              value={values.date}
-              onChange={(e) => set({ date: e.target.value })}
-            />
-          </div>
+          <Input
+            id={`${idPrefix}-date`}
+            type="date"
+            required
+            className="h-12"
+            min={today}
+            value={values.date}
+            onChange={(e) => set({ date: e.target.value })}
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-time`}>Start time</Label>
-          <div className="relative">
-            <Clock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              id={`${idPrefix}-time`}
-              type="time"
-              required
-              className="h-12 pl-10"
-              min={minTime}
-              value={values.time}
-              onChange={(e) => set({ time: e.target.value })}
-            />
-          </div>
+          <Input
+            id={`${idPrefix}-time`}
+            type="time"
+            required
+            className="h-12"
+            min={minTime}
+            value={values.time}
+            onChange={(e) => set({ time: e.target.value })}
+          />
         </div>
       </div>
 
@@ -103,7 +96,7 @@ const SessionFields = ({
             ))}
           </SelectContent>
         </Select>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Voting stays locked for this long after you go live, so you can find
           your rhythm first.
         </p>

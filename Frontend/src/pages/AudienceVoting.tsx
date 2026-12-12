@@ -1,30 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { io, Socket } from "socket.io-client";
-import {
-  Activity,
-  Check,
-  CircleAlert,
-  Clock,
-  PartyPopper,
-  ShieldCheck,
-  Star,
-  ThumbsDown,
-  ThumbsUp,
-  WifiOff,
-} from "lucide-react";
+import { Star, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import LiveHeader from "@/components/LiveHeader";
 import { LiveDot } from "@/components/StatusBadge";
 import { MessageState, PageLoader } from "@/components/PageState";
 import AskQuestions from "@/components/live/AskQuestions";
 import ReactionBar from "@/components/live/ReactionBar";
+import ReasonList from "@/components/live/ReasonList";
+import VoteButton from "@/components/live/VoteButton";
 import { emitWithAck } from "@/lib/socket";
 import { useNow } from "@/hooks/use-now";
 import { API_BASE_URL, ApiError, apiFetch, errorMessage } from "@/lib/api";
 import { formatCountdown, formatDateTime } from "@/lib/datetime";
 import {
-  ISSUE_OPTIONS,
   LiveQuestion,
   PublicSession,
   ReactionKey,
@@ -71,55 +61,6 @@ const getVoterId = (sessionCode: string) => {
 
 const buzz = (pattern: number | number[]) => {
   if ("vibrate" in navigator) navigator.vibrate(pattern);
-};
-
-interface VoteButtonProps {
-  type: VoteType;
-  selected: boolean;
-  dimmed: boolean;
-  onVote: (type: VoteType) => void;
-}
-
-const VoteButton = ({ type, selected, dimmed, onVote }: VoteButtonProps) => {
-  const positive = type === "positive";
-  const Icon = positive ? ThumbsUp : ThumbsDown;
-  return (
-    <button
-      type="button"
-      onClick={() => onVote(type)}
-      aria-pressed={selected}
-      className={cn(
-        "relative flex min-h-[9.5rem] flex-1 select-none flex-col items-center justify-center gap-2 rounded-3xl px-6 py-6 transition-all duration-200 active:scale-[0.97]",
-        "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background",
-        // The button that is not the current vote steps back to an outline,
-        // but stays fully readable and tappable.
-        dimmed
-          ? positive
-            ? "border-2 border-engaged/50 bg-engaged/10 text-engaged"
-            : "border-2 border-losing/50 bg-losing/10 text-losing"
-          : positive
-          ? "bg-engaged text-engaged-foreground"
-          : "bg-losing text-losing-foreground",
-        selected &&
-          (positive
-            ? "ring-4 ring-engaged ring-offset-4 ring-offset-background"
-            : "ring-4 ring-losing ring-offset-4 ring-offset-background")
-      )}
-    >
-      {selected && (
-        <span className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-full bg-black/20 px-2.5 py-1 text-xs font-bold uppercase tracking-wide">
-          <Check className="h-3.5 w-3.5" /> Your vote
-        </span>
-      )}
-      <Icon className="h-11 w-11" aria-hidden="true" />
-      <span className="font-display text-3xl font-extrabold">
-        {positive ? "Engaged" : "Losing me"}
-      </span>
-      <span className="text-sm font-medium opacity-90">
-        {positive ? "I'm following and interested" : "I'm lost, bored or drifting"}
-      </span>
-    </button>
-  );
 };
 
 const AudienceVoting = () => {
@@ -375,7 +316,6 @@ const AudienceVoting = () => {
         <LiveHeader homePath="/" />
         <MessageState
           tone="error"
-          icon={<CircleAlert />}
           title="Session not found"
           description={errorText || "This session could not be loaded."}
         >
@@ -392,7 +332,6 @@ const AudienceVoting = () => {
       <>
         <LiveHeader homePath="/" title={session.title} />
         <MessageState
-          icon={<PartyPopper />}
           title="That's a wrap"
           description={`"${session.title}" has ended. Thanks for helping the speaker read the room.`}
         >
@@ -407,20 +346,20 @@ const AudienceVoting = () => {
   const graceTotalSeconds = Math.max(1, session.gracePeriod * 60);
 
   return (
-    <div className="spotlight flex min-h-[100dvh] flex-col bg-background">
+    <div className="flex min-h-[100dvh] flex-col bg-background">
       <LiveHeader homePath="/" title={session.title}>
         {status === "active" && (
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-losing">
+          <span className="inline-flex items-center gap-2 text-sm font-semibold">
             <LiveDot /> Live
           </span>
         )}
       </LiveHeader>
 
-      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col px-4 pt-5 pb-safe sm:px-6">
+      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col px-4 pt-6 pb-safe sm:px-6">
         {!connected && (
           <p
             role="status"
-            className="mb-4 flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm font-medium text-warning"
+            className="mb-5 flex items-center gap-2 border-l-2 border-warning pl-3 text-sm font-medium text-warning"
           >
             <WifiOff className="h-4 w-4 shrink-0" />
             Reconnecting... your vote will be sent as soon as you're back.
@@ -429,33 +368,18 @@ const AudienceVoting = () => {
 
         {/* ---------- Lobby: the speaker has not started yet ---------- */}
         {status === "upcoming" && (
-          <div
-            className="flex flex-1 flex-col items-center justify-center py-10 text-center animate-rise"
-            aria-live="polite"
-          >
-            <div className="grid h-16 w-16 place-items-center rounded-2xl bg-primary/15 text-primary">
-              <Clock className="h-8 w-8" />
-            </div>
-            <p className="eyebrow mt-6">You're in</p>
-            <h1 className="mt-2 text-3xl font-extrabold sm:text-4xl">
+          <div className="flex-1 py-6" aria-live="polite">
+            <p className="text-lg font-semibold">You're in.</p>
+            <h1 className="mt-2 text-4xl font-extrabold tracking-[-0.02em] sm:text-5xl">
               {session.title}
             </h1>
-            <p className="mt-3 text-lg text-muted-foreground">
+            <p className="mt-6 border-t pt-6 text-lg">
               Waiting for the speaker to start.
             </p>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="mt-1 text-muted-foreground">
               Scheduled for {formatDateTime(session.scheduledFor)}
             </p>
-            <div className="mt-8 flex gap-2" aria-hidden="true">
-              {[0, 1, 2].map((dot) => (
-                <span
-                  key={dot}
-                  className="h-2.5 w-2.5 animate-bounce rounded-full bg-primary"
-                  style={{ animationDelay: `${dot * 150}ms` }}
-                />
-              ))}
-            </div>
-            <p className="mt-8 max-w-xs text-sm text-muted-foreground">
+            <p className="mt-6 text-muted-foreground">
               Keep this page open. The voting buttons appear here on their own.
             </p>
           </div>
@@ -463,21 +387,16 @@ const AudienceVoting = () => {
 
         {/* ---------- Grace period: live, voting still locked ---------- */}
         {status === "active" && !votingOpen && (
-          <div
-            className="flex flex-1 flex-col items-center justify-center py-10 text-center animate-rise"
-            role="timer"
-            aria-live="off"
-          >
-            <p className="eyebrow">The talk has started</p>
-            <h1 className="mt-2 text-2xl font-bold sm:text-3xl">
-              Voting opens in
+          <div className="flex-1 py-6" role="timer" aria-live="off">
+            <h1 className="text-2xl font-bold sm:text-3xl">
+              The talk has started. Voting opens in
             </h1>
-            <p className="mt-4 font-display text-7xl font-extrabold tabular-nums text-primary sm:text-8xl">
+            <p className="mt-4 font-display text-8xl font-extrabold leading-none tracking-tight tabular-nums sm:text-9xl">
               {formatCountdown(graceSecondsLeft)}
             </p>
-            <div className="mt-6 h-2 w-full max-w-xs overflow-hidden rounded-full bg-muted">
+            <div className="mt-6 h-2 w-full overflow-hidden rounded-sm bg-accent">
               <div
-                className="h-full rounded-full bg-primary transition-all duration-1000 ease-linear"
+                className="h-full bg-foreground transition-[width] duration-1000 ease-linear"
                 style={{
                   width: `${Math.min(
                     100,
@@ -486,40 +405,37 @@ const AudienceVoting = () => {
                 }}
               />
             </div>
-            <p className="mt-6 max-w-xs text-muted-foreground">
+            <p className="mt-6 max-w-sm text-muted-foreground">
               Every speaker gets a few minutes to warm up. Listen in, the
               buttons unlock by themselves.
             </p>
-            <div className="mt-8 w-full max-w-sm">{questionsButton}</div>
+            <div className="mt-8">{questionsButton}</div>
           </div>
         )}
 
         {/* ---------- Voting ---------- */}
         {votingOpen && (
-          <div className="flex flex-1 flex-col animate-rise">
+          <div className="flex flex-1 flex-col">
             {pulseAsked && (
               <p
                 role="status"
-                className="mb-4 flex items-center gap-2 rounded-xl border border-primary/50 bg-primary/10 px-4 py-3 text-sm font-semibold animate-rise"
+                className="mb-5 border-l-2 border-brand pl-3 text-sm font-semibold"
               >
-                <Activity className="h-4 w-4 shrink-0 text-primary" />
                 Pulse check: the speaker cleared the votes and is asking again.
               </p>
             )}
-            <div className="mb-4 text-center">
-              <h1 className="text-2xl font-extrabold sm:text-3xl">
-                How is it going right now?
-              </h1>
-              <p className="mt-1 text-sm text-muted-foreground" aria-live="polite">
-                {voteRejected
-                  ? "Voting isn't open just yet. Give it a moment and tap again."
-                  : currentVote
-                  ? "Got it. Tap the other button any time your mind changes."
-                  : "Tap one. You can change it as often as you like."}
-              </p>
-            </div>
+            <h1 className="text-3xl font-extrabold tracking-[-0.02em] sm:text-4xl">
+              How is it going right now?
+            </h1>
+            <p className="mt-1 text-muted-foreground" aria-live="polite">
+              {voteRejected
+                ? "Voting isn't open just yet. Give it a moment and tap again."
+                : currentVote
+                ? "Got it. Tap the other button any time your mind changes."
+                : "Tap one. You can change it as often as you like."}
+            </p>
 
-            <div className="flex flex-1 flex-col gap-4 sm:flex-row">
+            <div className="mt-5 flex flex-col gap-3">
               <VoteButton
                 type="positive"
                 selected={currentVote === "positive"}
@@ -535,90 +451,66 @@ const AudienceVoting = () => {
             </div>
 
             {/* Optional detail, one tap each. Nothing to submit. */}
-            <div className={cn("mt-5", currentVote && "min-h-[8.5rem]")}>
-              {currentVote === "positive" && (
-                <section className="surface p-4 text-center animate-rise">
-                  <h2 className="font-display text-base font-semibold">
-                    Rate the talk so far{" "}
-                    <span className="font-sans text-sm font-normal text-muted-foreground">
-                      (optional)
-                    </span>
-                  </h2>
-                  <div
-                    className="mt-2 flex justify-center gap-1"
-                    role="radiogroup"
-                    aria-label="Rating out of 5"
-                  >
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <button
-                        key={star}
-                        type="button"
-                        role="radio"
-                        aria-checked={rating === star}
-                        aria-label={`${star} ${star === 1 ? "star" : "stars"}`}
-                        onClick={() => handleRating(star)}
-                        className="grid h-12 w-12 place-items-center rounded-xl transition-transform active:scale-90"
-                      >
-                        <Star
-                          className={cn(
-                            "h-8 w-8 transition-colors",
-                            rating !== null && star <= rating
-                              ? "fill-warning text-warning"
-                              : "text-muted-foreground/50"
-                          )}
-                        />
-                      </button>
-                    ))}
-                  </div>
-                  <p className="mt-1 h-5 text-sm text-muted-foreground" aria-live="polite">
-                    {rating !== null && "Thanks, sent to the speaker."}
-                  </p>
-                </section>
-              )}
+            {currentVote === "positive" && (
+              <section className="mt-6">
+                <h2 className="font-sans text-base font-semibold tracking-normal">
+                  Rate the talk so far{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (optional)
+                  </span>
+                </h2>
+                <div
+                  className="-ml-2 mt-1 flex"
+                  role="radiogroup"
+                  aria-label="Rating out of 5"
+                >
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      role="radio"
+                      aria-checked={rating === star}
+                      aria-label={`${star} ${star === 1 ? "star" : "stars"}`}
+                      onClick={() => handleRating(star)}
+                      className="grid h-12 w-12 place-items-center rounded-lg"
+                    >
+                      <Star
+                        className={cn(
+                          "h-8 w-8",
+                          rating !== null && star <= rating
+                            ? "fill-foreground text-foreground"
+                            : "text-input"
+                        )}
+                      />
+                    </button>
+                  ))}
+                </div>
+                <p className="h-5 text-sm text-muted-foreground" aria-live="polite">
+                  {rating !== null && "Thanks, sent to the speaker."}
+                </p>
+              </section>
+            )}
 
-              {currentVote === "negative" && (
-                <section className="surface p-4 animate-rise">
-                  <h2 className="text-center font-display text-base font-semibold">
-                    What's getting in the way?{" "}
-                    <span className="font-sans text-sm font-normal text-muted-foreground">
-                      (optional)
-                    </span>
-                  </h2>
-                  <div className="mt-3 flex flex-wrap justify-center gap-2">
-                    {ISSUE_OPTIONS.map((issue) => {
-                      const active = issues.includes(issue);
-                      return (
-                        <button
-                          key={issue}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => toggleIssue(issue)}
-                          className={cn(
-                            "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-semibold transition-colors",
-                            active
-                              ? "border-losing bg-losing text-losing-foreground"
-                              : "border-input bg-background hover:border-losing/60"
-                          )}
-                        >
-                          {active && <Check className="h-4 w-4" />}
-                          {issue}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-            </div>
+            {currentVote === "negative" && (
+              <section className="mt-6">
+                <h2 className="mb-2 font-sans text-base font-semibold tracking-normal">
+                  What's getting in the way?{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (optional)
+                  </span>
+                </h2>
+                <ReasonList selected={issues} onToggle={toggleIssue} />
+              </section>
+            )}
 
-            <div className="mt-4 space-y-3">
+            <div className="mt-8 space-y-3">
               <ReactionBar onReact={handleReact} />
               {questionsButton}
             </div>
           </div>
         )}
 
-        <p className="mt-4 pb-2 text-center text-xs text-muted-foreground">
-          <ShieldCheck className="-mt-0.5 mr-1 inline h-3.5 w-3.5" />
+        <p className="mt-8 border-t py-4 text-sm text-muted-foreground">
           Anonymous. The speaker only sees totals, never who voted.
         </p>
       </main>

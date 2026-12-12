@@ -24,7 +24,7 @@ const ReactionBar = ({ onReact }: { onReact: (key: ReactionKey) => void }) => {
 
   return (
     <div
-      className="flex items-center justify-between gap-1.5"
+      className="grid grid-cols-5 gap-2"
       role="group"
       aria-label="Send a reaction to the speaker"
     >
@@ -36,8 +36,8 @@ const ReactionBar = ({ onReact }: { onReact: (key: ReactionKey) => void }) => {
           aria-label={label}
           title={label}
           className={cn(
-            "grid h-12 flex-1 place-items-center rounded-2xl border bg-card text-2xl transition-transform duration-150 active:scale-90",
-            lastSent === key && "-translate-y-1.5 scale-110 border-primary"
+            "grid h-12 place-items-center rounded-lg border border-input text-2xl transition-colors",
+            lastSent === key && "border-foreground bg-secondary"
           )}
         >
           <span aria-hidden="true">{emoji}</span>

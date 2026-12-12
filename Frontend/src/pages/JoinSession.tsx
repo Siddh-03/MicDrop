@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { AlertCircle, ArrowRight, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   InputOTP,
@@ -70,96 +70,86 @@ const JoinSession = () => {
   };
 
   return (
-    <div className="spotlight min-h-[calc(100vh-4rem)]">
-      <main className="mx-auto flex max-w-md flex-col items-center px-6 py-12 text-center sm:py-20">
-        <p className="eyebrow">Audience</p>
-        <h1 className="mt-2 text-4xl font-extrabold sm:text-5xl">
-          Enter the code
-        </h1>
-        <p className="mt-3 text-muted-foreground">
-          It's the 6-digit number on the speaker's screen.
-        </p>
+    <main className="mx-auto max-w-xl px-4 py-10 sm:px-6 sm:py-16">
+      <h1 className="text-4xl font-extrabold tracking-[-0.02em] sm:text-6xl">
+        Enter the code
+      </h1>
+      <p className="mt-3 text-lg text-muted-foreground">
+        It's the 6-digit number on the speaker's screen.
+      </p>
 
-        <form
-          className="mt-8 flex w-full flex-col items-center"
-          onSubmit={(e) => {
-            e.preventDefault();
-            join(sessionCode);
-          }}
+      <form
+        className="mt-8"
+        onSubmit={(e) => {
+          e.preventDefault();
+          join(sessionCode);
+        }}
+      >
+        <InputOTP
+          maxLength={SESSION_CODE_LENGTH}
+          value={sessionCode}
+          onChange={handleChange}
+          inputMode="numeric"
+          pattern="[0-9]*"
+          autoFocus
+          disabled={isLoading}
+          aria-label="Session code"
+          aria-invalid={!!error}
+          aria-describedby={error ? "join-error" : undefined}
         >
-          <InputOTP
-            maxLength={SESSION_CODE_LENGTH}
-            value={sessionCode}
-            onChange={handleChange}
-            inputMode="numeric"
-            pattern="[0-9]*"
-            autoFocus
-            disabled={isLoading}
-            aria-label="Session code"
-            aria-invalid={!!error}
-            aria-describedby={error ? "join-error" : undefined}
-            containerClassName="justify-center"
-          >
-            <InputOTPGroup className="gap-1.5 sm:gap-2">
-              {Array.from({ length: SESSION_CODE_LENGTH }).map((_, index) => (
-                <InputOTPSlot
-                  key={index}
-                  index={index}
-                  className="h-14 w-11 rounded-xl border bg-card font-display text-2xl font-bold first:rounded-l-xl first:border-l last:rounded-r-xl sm:h-16 sm:w-14 sm:text-3xl"
-                />
-              ))}
-            </InputOTPGroup>
-          </InputOTP>
+          <InputOTPGroup className="gap-1.5 sm:gap-2">
+            {Array.from({ length: SESSION_CODE_LENGTH }).map((_, index) => (
+              <InputOTPSlot
+                key={index}
+                index={index}
+                className="h-14 w-11 rounded-lg border border-input font-display text-2xl font-bold tabular-nums first:rounded-l-lg first:border-l last:rounded-r-lg sm:h-[4.5rem] sm:w-16 sm:text-4xl"
+              />
+            ))}
+          </InputOTPGroup>
+        </InputOTP>
 
-          {error && (
-            <p
-              id="join-error"
-              role="alert"
-              className="mt-4 flex items-start gap-2 rounded-xl bg-losing/10 px-4 py-3 text-left text-sm font-medium text-losing"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              {error}
-            </p>
+        {error && (
+          <p
+            id="join-error"
+            role="alert"
+            className="mt-4 flex items-start gap-2 border-l-2 border-losing pl-3 text-sm font-medium text-losing"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            {error}
+          </p>
+        )}
+
+        <Button
+          type="submit"
+          size="xl"
+          className="mt-6 w-full sm:w-auto sm:min-w-56"
+          disabled={sessionCode.length < SESSION_CODE_LENGTH || isLoading}
+        >
+          {isLoading ? (
+            <>
+              <Loader2 className="animate-spin" /> Joining...
+            </>
+          ) : (
+            "Join session"
           )}
+        </Button>
+      </form>
 
-          <Button
-            type="submit"
-            variant="engaged"
-            size="xl"
-            className="mt-6 w-full"
-            disabled={sessionCode.length < SESSION_CODE_LENGTH || isLoading}
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="animate-spin" /> Joining...
-              </>
-            ) : (
-              <>
-                Join session <ArrowRight />
-              </>
-            )}
-          </Button>
-        </form>
-
-        <div className="surface mt-10 w-full p-5 text-left">
-          <h2 className="font-display text-base font-semibold">
-            What happens next
-          </h2>
-          <ul className="mt-2 space-y-1.5 text-sm text-muted-foreground">
-            <li>You get two buttons: Engaged and Losing me.</li>
-            <li>Tap whichever is true right now. Change it whenever you like.</li>
-            <li>No account, no name. The speaker only sees totals.</li>
-          </ul>
-        </div>
-
+      <div className="mt-12 border-t pt-6">
+        <h2 className="text-lg font-bold">What happens next</h2>
+        <ul className="mt-3 space-y-2 text-muted-foreground">
+          <li>You get two buttons: Engaged and Losing me.</li>
+          <li>Tap whichever is true right now. Change it whenever you like.</li>
+          <li>No account, no name. The speaker only sees totals.</li>
+        </ul>
         <p className="mt-6 text-sm text-muted-foreground">
           Giving the talk yourself?{" "}
-          <Link to="/auth/signup" className="font-semibold text-primary hover:underline">
+          <Link to="/auth/signup" className="link">
             Host a session
           </Link>
         </p>
-      </main>
-    </div>
+      </div>
+    </main>
   );
 };
 

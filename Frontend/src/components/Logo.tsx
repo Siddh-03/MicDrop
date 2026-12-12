@@ -8,15 +8,15 @@ interface LogoProps {
 }
 
 const Logo = ({ className, size = "md" }: LogoProps) => (
-  <span className={cn("inline-flex items-center gap-2.5", className)}>
+  <span className={cn("inline-flex items-center gap-2", className)}>
     <span
       className={cn(
-        "grid place-items-center rounded-xl bg-gradient-hero text-white shadow-glow",
-        size === "sm" ? "h-8 w-8" : "h-9 w-9"
+        "grid place-items-center rounded-md bg-brand text-brand-foreground",
+        size === "sm" ? "h-7 w-7" : "h-8 w-8"
       )}
       aria-hidden="true"
     >
-      <Mic className={size === "sm" ? "h-4 w-4" : "h-5 w-5"} />
+      <Mic className={size === "sm" ? "h-4 w-4" : "h-[1.125rem] w-[1.125rem]"} />
     </span>
     <span
       className={cn(

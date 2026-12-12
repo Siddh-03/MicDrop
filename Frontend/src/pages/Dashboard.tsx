@@ -1,18 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import {
-  BarChart3,
-  CalendarDays,
-  CircleAlert,
-  Loader2,
-  Mic,
-  Pencil,
-  Plus,
-  Radio,
-  RefreshCw,
-  Timer,
-  Trash2,
-} from "lucide-react";
+import { Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -41,6 +29,7 @@ import {
   isSessionFormComplete,
   SessionFormValues,
 } from "@/lib/session-form";
+import Figures from "@/components/Figures";
 import StatusBadge from "@/components/StatusBadge";
 import { MessageState } from "@/components/PageState";
 import { useAuth } from "@/context/AuthContext";
@@ -83,25 +72,6 @@ const sortSessions = (sessions: Session[]) =>
     const timeB = new Date(b.scheduledFor).getTime();
     return a.status === "upcoming" ? timeA - timeB : timeB - timeA;
   });
-
-const StatTile = ({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: number | string;
-  accent?: string;
-}) => (
-  <div className="surface p-5">
-    <p className="eyebrow">{label}</p>
-    <p
-      className={`mt-2 font-display text-4xl font-extrabold tabular-nums ${accent ?? ""}`}
-    >
-      {value}
-    </p>
-  </div>
-);
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -238,17 +208,25 @@ const Dashboard = () => {
 
   const username = authState.user?.username;
 
+  // Column layout of the session table (large screens only).
+  const columns =
+    "lg:grid lg:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_11rem_15rem] lg:items-center lg:gap-4";
+
   return (
-    <div className="spotlight min-h-[calc(100vh-4rem)]">
-      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+    <div>
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="eyebrow">Speaker dashboard</p>
-            <h1 className="mt-1 text-3xl font-extrabold sm:text-4xl">
-              {username ? `Welcome back, ${username}` : "Welcome back"}
+            <h1 className="text-4xl font-extrabold tracking-[-0.02em] sm:text-5xl">
+              Sessions
             </h1>
+            {username && (
+              <p className="mt-2 text-muted-foreground">
+                Signed in as {username}
+              </p>
+            )}
           </div>
-          <Button asChild variant="hero" size="lg">
+          <Button asChild size="lg">
             <Link to="/create-session">
               <Plus />
               New session
@@ -256,46 +234,47 @@ const Dashboard = () => {
           </Button>
         </div>
 
-        <section
-          className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
+        <Figures
+          className="mt-8"
           aria-label="Session totals"
-        >
-          <StatTile label="Total sessions" value={counts.all} />
-          <StatTile
-            label="Live now"
-            value={counts.active}
-            accent={counts.active > 0 ? "text-losing" : undefined}
-          />
-          <StatTile
-            label="Avg engagement"
-            value={
-              totals.averageEngagement === null ? "--" : `${totals.averageEngagement}%`
-            }
-            accent={
-              totals.averageEngagement === null
-                ? "text-muted-foreground"
-                : levelTextClass[
-                    getEngagement(
-                      totals.averageEngagement,
-                      100 - totals.averageEngagement
-                    ).level
-                  ]
-            }
-          />
-          <StatTile label="People reached" value={totals.peopleReached} />
-        </section>
+          items={[
+            { label: "Total sessions", value: counts.all },
+            { label: "Live now", value: counts.active },
+            {
+              label: "Avg engagement",
+              value:
+                totals.averageEngagement === null
+                  ? "--"
+                  : `${totals.averageEngagement}%`,
+              valueClass:
+                totals.averageEngagement === null
+                  ? "text-muted-foreground"
+                  : levelTextClass[
+                      getEngagement(
+                        totals.averageEngagement,
+                        100 - totals.averageEngagement
+                      ).level
+                    ],
+            },
+            { label: "People reached", value: totals.peopleReached },
+          ]}
+        />
 
         <section className="mt-10" aria-labelledby="sessions-heading">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h2 id="sessions-heading" className="text-xl font-bold">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <h2 id="sessions-heading" className="text-2xl font-bold">
               Your sessions
             </h2>
             <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
-              <TabsList className="h-10">
+              <TabsList className="h-auto gap-5 rounded-none bg-transparent p-0">
                 {FILTERS.map(({ value, label }) => (
-                  <TabsTrigger key={value} value={value} className="h-8">
+                  <TabsTrigger
+                    key={value}
+                    value={value}
+                    className="rounded-none border-b-2 border-transparent px-0 pb-1.5 pt-0 text-sm font-medium data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+                  >
                     {label}
-                    <span className="ml-1.5 text-xs tabular-nums text-muted-foreground">
+                    <span className="ml-1.5 tabular-nums text-muted-foreground">
                       {counts[value]}
                     </span>
                   </TabsTrigger>
@@ -304,130 +283,147 @@ const Dashboard = () => {
             </Tabs>
           </div>
 
-          <div className="mt-4 space-y-3">
+          <div className="mt-4 border-t border-foreground">
             {loading ? (
               Array.from({ length: 3 }).map((_, index) => (
-                <Skeleton key={index} className="h-24 w-full rounded-2xl" />
+                <div key={index} className="border-b py-4">
+                  <Skeleton className="h-10 w-full rounded-md" />
+                </div>
               ))
             ) : loadError ? (
-              <div className="surface">
-                <MessageState
-                  tone="error"
-                  icon={<CircleAlert />}
-                  title="Couldn't load your sessions"
-                  description={loadError}
-                >
-                  <Button variant="outline" onClick={loadSessions}>
-                    <RefreshCw />
-                    Try again
-                  </Button>
-                </MessageState>
-              </div>
+              <MessageState
+                tone="error"
+                className="mx-0 px-0 py-10"
+                title="Couldn't load your sessions"
+                description={loadError}
+              >
+                <Button variant="outline" onClick={loadSessions}>
+                  <RefreshCw />
+                  Try again
+                </Button>
+              </MessageState>
             ) : sessions.length === 0 ? (
-              <div className="surface">
-                <MessageState
-                  icon={<Mic />}
-                  title="No sessions yet"
-                  description="Create your first session and you'll have a code to share in under a minute."
-                >
-                  <Button asChild>
-                    <Link to="/create-session">
-                      <Plus />
-                      Create a session
-                    </Link>
-                  </Button>
-                </MessageState>
-              </div>
+              <MessageState
+                className="mx-0 px-0 py-10"
+                title="No sessions yet"
+                description="Create your first session and you'll have a code to share in under a minute."
+              >
+                <Button asChild>
+                  <Link to="/create-session">
+                    <Plus />
+                    Create a session
+                  </Link>
+                </Button>
+              </MessageState>
             ) : visibleSessions.length === 0 ? (
-              <div className="surface px-6 py-10 text-center text-muted-foreground">
+              <p className="border-b py-10 text-muted-foreground">
                 No {FILTERS.find((f) => f.value === filter)?.label.toLowerCase()}{" "}
                 sessions.
-              </div>
+              </p>
             ) : (
-              visibleSessions.map((session) => (
-                <article
-                  key={session._id}
-                  className="surface flex flex-col gap-4 p-5 sm:flex-row sm:items-center"
+              <>
+                <div
+                  className={`hidden border-b py-2 text-sm text-muted-foreground ${columns}`}
+                  aria-hidden="true"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="truncate font-display text-lg font-semibold">
-                        {session.title}
-                      </h3>
-                      <StatusBadge status={session.status} />
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                      <span className="inline-flex items-center gap-1.5">
-                        <CalendarDays className="h-4 w-4" />
-                        {formatDateTime(session.scheduledFor)}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <Timer className="h-4 w-4" />
-                        {session.gracePeriod} min grace
-                      </span>
-                      {typeof session.summary?.averageEngagement === "number" && (
-                        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                          <BarChart3 className="h-4 w-4" />
-                          {session.summary.averageEngagement}% avg engagement ·{" "}
-                          {session.summary.peakAudience} at peak
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                  <span>Session</span>
+                  <span>Status</span>
+                  <span>Code</span>
+                  <span>Result</span>
+                  <span />
+                </div>
+                <ul>
+                  {visibleSessions.map((session) => (
+                    <li
+                      key={session._id}
+                      className={`border-b py-4 ${columns}`}
+                    >
+                      <div className="min-w-0">
+                        <h3 className="truncate font-sans text-base font-semibold tracking-normal">
+                          {session.title}
+                        </h3>
+                        <p className="mt-0.5 text-sm text-muted-foreground">
+                          {formatDateTime(session.scheduledFor)} ·{" "}
+                          {session.gracePeriod} min grace
+                        </p>
+                      </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
-                    <div className="sm:text-right">
-                      <p className="eyebrow">Code</p>
-                      <p className="code-digits text-xl text-primary">
-                        {session.sessionCode}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {session.status !== "completed" && (
-                        <Button
-                          variant={session.status === "active" ? "default" : "outline"}
-                          onClick={() =>
-                            navigate(`/session/${session.sessionCode}/dashboard`)
-                          }
-                        >
-                          <Radio />
-                          {session.status === "active" ? "Open live view" : "Open stage"}
-                        </Button>
-                      )}
-                      {session.status === "completed" && (
-                        <Button
-                          variant="outline"
-                          onClick={() =>
-                            navigate(`/session/${session.sessionCode}/report`)
-                          }
-                        >
-                          <BarChart3 />
-                          View report
-                        </Button>
-                      )}
-                      {session.status === "upcoming" && (
+                      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 lg:contents">
+                        <StatusBadge status={session.status} />
+                        <p>
+                          <span className="sr-only">Code </span>
+                          <span className="code-digits text-lg">
+                            {session.sessionCode}
+                          </span>
+                        </p>
+                        <p className="text-sm tabular-nums">
+                          {typeof session.summary?.averageEngagement === "number" ? (
+                            <>
+                              <span className="font-semibold">
+                                {session.summary.averageEngagement}%
+                              </span>{" "}
+                              <span className="text-muted-foreground">
+                                avg · {session.summary.peakAudience} at peak
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-muted-foreground">
+                              {session.status === "completed"
+                                ? "No report"
+                                : "Not finished"}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="mt-3 flex items-center gap-1 lg:mt-0 lg:justify-end">
+                        {session.status !== "completed" && (
+                          <Button
+                            variant={session.status === "active" ? "default" : "outline"}
+                            size="sm"
+                            onClick={() =>
+                              navigate(`/session/${session.sessionCode}/dashboard`)
+                            }
+                          >
+                            {session.status === "active" ? "Open live view" : "Open stage"}
+                          </Button>
+                        )}
+                        {session.status === "completed" && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              navigate(`/session/${session.sessionCode}/report`)
+                            }
+                          >
+                            View report
+                          </Button>
+                        )}
+                        {session.status === "upcoming" && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-9 w-9"
+                            onClick={() => openEdit(session)}
+                            aria-label={`Edit ${session.title}`}
+                          >
+                            <Pencil />
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => openEdit(session)}
-                          aria-label={`Edit ${session.title}`}
+                          className="h-9 w-9 text-muted-foreground hover:text-losing"
+                          onClick={() => setDeleting(session)}
+                          aria-label={`Delete ${session.title}`}
                         >
-                          <Pencil />
+                          <Trash2 />
                         </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="text-muted-foreground hover:bg-losing/10 hover:text-losing"
-                        onClick={() => setDeleting(session)}
-                        aria-label={`Delete ${session.title}`}
-                      >
-                        <Trash2 />
-                      </Button>
-                    </div>
-                  </div>
-                </article>
-              ))
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </div>
         </section>

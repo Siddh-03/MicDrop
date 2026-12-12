@@ -114,7 +114,7 @@ const TimeSeriesChart = ({
   return (
     <div ref={wrapRef} className={cn("relative w-full", className)} style={{ height }}>
       {!hasEnough ? (
-        <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm text-muted-foreground">
+        <div className="flex h-full items-center rounded-lg border border-dashed px-4 text-sm text-muted-foreground">
           {emptyText}
         </div>
       ) : (
@@ -186,7 +186,12 @@ const TimeSeriesChart = ({
                     x={width - PAD.right}
                     y={y(threshold.value) + 13}
                     textAnchor="end"
-                    className="fill-muted-foreground text-[11px]"
+                    // A halo in the page colour keeps the label readable where
+                    // the series crosses it.
+                    paintOrder="stroke"
+                    strokeWidth={4}
+                    strokeLinejoin="round"
+                    className="fill-muted-foreground stroke-background text-[11px]"
                   >
                     {threshold.label}
                   </text>
@@ -221,8 +226,8 @@ const TimeSeriesChart = ({
               <path
                 d={path}
                 fill="none"
-                className="stroke-primary"
-                strokeWidth={2}
+                className="stroke-brand"
+                strokeWidth={1.5}
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
@@ -243,7 +248,7 @@ const TimeSeriesChart = ({
                       cx={x(active.t)}
                       cy={y(active.value)}
                       r={5}
-                      className="fill-primary stroke-background"
+                      className="fill-brand stroke-background"
                       strokeWidth={2}
                     />
                   )}
@@ -253,7 +258,7 @@ const TimeSeriesChart = ({
 
             {active && (
               <div
-                className="pointer-events-none absolute top-0 z-10 w-40 -translate-x-1/2 rounded-lg border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-card"
+                className="pointer-events-none absolute top-0 z-10 w-40 -translate-x-1/2 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md"
                 style={{ left: tooltipLeft }}
               >
                 <p className="tabular-nums text-muted-foreground">

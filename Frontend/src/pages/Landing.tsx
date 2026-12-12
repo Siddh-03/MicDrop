@@ -1,141 +1,183 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import {
-  ArrowRight,
-  BellRing,
-  EyeOff,
-  LineChart,
-  MessageCircleQuestion,
-  ThumbsDown,
-  ThumbsUp,
-  Timer,
-  Users,
-  ListChecks,
-} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import EngagementGauge from "@/components/EngagementGauge";
+import FaqList from "@/components/FaqList";
 import Footer from "@/components/Footer";
-import { LiveDot } from "@/components/StatusBadge";
+import ReasonList from "@/components/live/ReasonList";
+import RoomReadout from "@/components/live/RoomReadout";
+import VoteButton from "@/components/live/VoteButton";
 import { useAuth } from "@/context/AuthContext";
-import { getEngagement, SESSION_CODE_LENGTH } from "@/lib/session";
+import { FAQS } from "@/lib/faq";
+import { SESSION_CODE_LENGTH, VoteType } from "@/lib/session";
 
-// Scripted numbers for the preview card in the hero: a talk that dips and
-// then wins the room back.
-const PREVIEW_FRAMES = [
-  { positive: 41, negative: 9 },
-  { positive: 38, negative: 13 },
-  { positive: 31, negative: 21 },
-  { positive: 22, negative: 31 },
-  { positive: 19, negative: 35 },
-  { positive: 27, negative: 27 },
-  { positive: 36, negative: 18 },
-  { positive: 44, negative: 10 },
-];
+// The room the "Try it" panel starts with: 40 made-up people.
+const DEMO_START = { positive: 26, negative: 14 };
+// How many of them follow each tap, and how fast.
+const DEMO_FOLLOWERS = 5;
+const DEMO_FOLLOW_MS = 320;
 
-const HeroPreview = () => {
-  const [frame, setFrame] = useState(0);
+// The real vote buttons wired to the real gauge. The visitor's tap is one
+// vote; a few simulated people then follow it so the gauge has somewhere to go.
+const TryIt = () => {
+  const [room, setRoom] = useState(DEMO_START);
+  const [myVote, setMyVote] = useState<VoteType | null>(null);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  useEffect(() => {
-    const timer = setInterval(
-      () => setFrame((current) => (current + 1) % PREVIEW_FRAMES.length),
-      2400
-    );
-    return () => clearInterval(timer);
-  }, []);
+  useEffect(
+    () => () => {
+      timers.current.forEach(clearTimeout);
+    },
+    []
+  );
 
-  const { positive, negative } = PREVIEW_FRAMES[frame];
-  const engagement = getEngagement(positive, negative);
-  const total = positive + negative;
+  const handleVote = (vote: VoteType) => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+
+    if (vote !== myVote) {
+      setRoom((current) => ({
+        positive:
+          current.positive +
+          (vote === "positive" ? 1 : 0) -
+          (myVote === "positive" ? 1 : 0),
+        negative:
+          current.negative +
+          (vote === "negative" ? 1 : 0) -
+          (myVote === "negative" ? 1 : 0),
+      }));
+      setMyVote(vote);
+    }
+
+    for (let step = 1; step <= DEMO_FOLLOWERS; step++) {
+      timers.current.push(
+        setTimeout(() => {
+          setRoom((current) => {
+            const from = vote === "positive" ? "negative" : "positive";
+            // Always leave a few people on the other side.
+            if (current[from] <= 3) return current;
+            return {
+              ...current,
+              [from]: current[from] - 1,
+              [vote]: current[vote] + 1,
+            };
+          });
+        }, step * DEMO_FOLLOW_MS)
+      );
+    }
+  };
 
   return (
-    <div
-      className="surface relative mx-auto w-full max-w-md p-6 shadow-glow"
-      aria-hidden="true"
+    <section
+      className="rounded-lg border border-foreground"
+      aria-labelledby="try-it-heading"
     >
-      <div className="flex items-center justify-between">
-        <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-losing">
-          <LiveDot /> Live
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-          <Users className="h-4 w-4" /> 58 in the room
-        </span>
+      <div className="flex items-baseline justify-between gap-4 border-b border-foreground px-5 py-3">
+        <h2 id="try-it-heading" className="text-lg font-bold">
+          Try it
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          A made-up room of {DEMO_START.positive + DEMO_START.negative}
+        </p>
       </div>
-
-      <EngagementGauge engagement={engagement} className="mt-6 max-w-xs" />
-      <p className="mt-3 text-center font-display text-lg font-semibold">
-        {engagement.label}
-      </p>
-
-      <div className="mt-5 flex h-3 overflow-hidden rounded-full bg-muted">
-        <div
-          className="bg-engaged transition-all duration-700"
-          style={{ width: `${(positive / total) * 100}%` }}
+      <div className="p-5">
+        <RoomReadout
+          positive={room.positive}
+          negative={room.negative}
+          showHint={false}
         />
-        <div
-          className="bg-losing transition-all duration-700"
-          style={{ width: `${(negative / total) * 100}%` }}
-        />
+        <div className="mt-6 grid gap-3">
+          <VoteButton
+            type="positive"
+            compact
+            selected={myVote === "positive"}
+            dimmed={myVote === "negative"}
+            onVote={handleVote}
+          />
+          <VoteButton
+            type="negative"
+            compact
+            selected={myVote === "negative"}
+            dimmed={myVote === "positive"}
+            onVote={handleVote}
+          />
+        </div>
+        <p className="mt-4 text-sm text-muted-foreground">
+          These are the two buttons your audience gets. Your tap counts once.
+          A few of the made-up people follow you, so the gauge has somewhere
+          to go.
+        </p>
       </div>
-      <div className="mt-2 flex justify-between text-sm">
-        <span className="inline-flex items-center gap-1.5 text-engaged">
-          <ThumbsUp className="h-4 w-4" /> {positive} engaged
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-losing">
-          {negative} losing me <ThumbsDown className="h-4 w-4" />
-        </span>
-      </div>
-    </div>
+    </section>
   );
 };
+
+// A real component shown with example data. It cannot be operated.
+const Sample = ({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) => (
+  <figure className={className}>
+    <figcaption className="mb-2 text-sm text-muted-foreground">
+      Sample: {label}
+    </figcaption>
+    <div
+      aria-hidden="true"
+      className="pointer-events-none select-none"
+      // Keeps the example out of the tab order as well.
+      ref={(element) => element?.setAttribute("inert", "")}
+    >
+      {children}
+    </div>
+  </figure>
+);
 
 const STEPS = [
   {
     title: "Create a session",
-    text: "Give your talk a title and a start time. You get a 6-digit code and a QR code to put on your first slide.",
+    text: "Give the talk a title and a start time. You get a six-digit code and a QR code for your first slide.",
   },
   {
-    title: "The room joins in seconds",
-    text: "People scan or type the code on their phone. No app, no account, no names.",
+    title: "The room joins",
+    text: "People scan the QR code or type the code on their phone. No app, no account, no names.",
   },
   {
     title: "Read the room while you talk",
-    text: "Two buttons for them, one gauge for you. If the room starts slipping away, you know right then.",
+    text: "Two buttons for them, one gauge for you. If engagement falls under 40%, your screen says so. Theirs doesn't.",
   },
 ];
 
-const FEATURES = [
-  {
-    icon: Timer,
-    title: "A grace period to warm up",
-    text: "Voting stays locked for the first minutes of your talk, so nobody judges your opening line.",
-  },
-  {
-    icon: EyeOff,
-    title: "Anonymous by design",
-    text: "The audience never signs in. You see totals, never who pressed what.",
-  },
-  {
-    icon: BellRing,
-    title: "An alert only you can see",
-    text: "When engagement falls under 40%, your screen tells you. The audience sees nothing.",
-  },
-  {
-    icon: MessageCircleQuestion,
-    title: "Questions that rank themselves",
-    text: "The audience asks anonymously and upvotes. You see what the room wants answered most.",
-  },
-  {
-    icon: LineChart,
-    title: "A report when you're done",
-    text: "The engagement curve of the whole talk, ratings, reactions and questions, ready to export.",
-  },
-  {
-    icon: ListChecks,
-    title: "Tells you why",
-    text: "A \"losing me\" vote can carry a reason: too fast, unclear, hard to hear. You get the tally live.",
-  },
+const SPEAKER_POINTS = [
+  "A private alert when engagement falls under 40%.",
+  "The reasons behind \"Losing me\" votes, counted as they come in.",
+  "Audience questions, ranked by upvotes.",
+  "A pulse check that clears the votes and asks the room again.",
+  "A report afterwards with the whole engagement curve, and a CSV of it.",
 ];
+
+const AUDIENCE_POINTS = [
+  "Join with a code or a QR scan. Nothing to install.",
+  "Change your vote as often as the talk changes.",
+  "Say why with one tap, ask a question, send applause.",
+  "No name and no account. The speaker sees totals, never people.",
+];
+
+const PlainList = ({ items }: { items: string[] }) => (
+  <ul className="mt-6 border-t">
+    {items.map((item) => (
+      <li key={item} className="border-b py-3">
+        {item}
+      </li>
+    ))}
+  </ul>
+);
+
+const noop = () => {};
 
 const Landing = () => {
   const navigate = useNavigate();
@@ -152,46 +194,34 @@ const Landing = () => {
 
   return (
     <div>
-      {/* Hero: always lit like a stage, whatever the theme. */}
-      <section className="dark stage spotlight relative overflow-hidden">
-        <div className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-16 md:py-24 lg:grid-cols-[1.1fr_0.9fr]">
-          <div className="animate-rise">
-            <p className="eyebrow">Live audience feedback for speakers</p>
-            <h1 className="mt-4 text-5xl font-extrabold leading-[1.02] sm:text-6xl lg:text-7xl">
-              Earn it.
-              <br />
-              <span className="text-gradient">Or we'll drop it for you.</span>
-            </h1>
-            <p className="mt-6 max-w-xl text-lg text-muted-foreground">
-              MicDrop shows you, second by second, whether the room is still
-              with you. Your audience taps <strong className="text-engaged">Engaged</strong> or{" "}
-              <strong className="text-losing">Losing me</strong> on their phones.
-              You see it on stage and fix it before the talk is over.
-            </p>
+      <section className="mx-auto grid max-w-6xl gap-12 px-4 pb-16 pt-10 sm:px-6 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16 lg:pb-24 lg:pt-16">
+        <div>
+          <h1 className="text-[3.25rem] font-extrabold leading-[0.92] tracking-[-0.03em] sm:text-7xl lg:text-[5.75rem]">
+            Earn it.
+            <br />
+            Or we'll drop it for you.
+          </h1>
+          <p className="mt-6 max-w-xl text-lg sm:text-xl">
+            MicDrop tells you, while you are still talking, whether the room is
+            with you. People tap{" "}
+            <strong className="font-bold text-engaged">Engaged</strong> or{" "}
+            <strong className="font-bold text-losing">Losing me</strong> on
+            their phones. You watch one number.
+          </p>
 
-            <div className="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center">
-              <Button asChild variant="hero" size="xl">
-                <Link to={hostPath}>
-                  Host a session
-                  <ArrowRight />
-                </Link>
-              </Button>
-              <span className="text-center text-sm text-muted-foreground sm:text-left">
-                Free. Takes about a minute.
-              </span>
-            </div>
-
+          <div className="mt-9 flex flex-col gap-6 sm:flex-row sm:items-end sm:gap-5">
+            <Button asChild size="xl">
+              <Link to={hostPath}>Host a session</Link>
+            </Button>
             <form
               onSubmit={handleJoin}
-              className="mt-10 max-w-md rounded-2xl border bg-card/70 p-4 backdrop-blur"
+              className="sm:border-l sm:pl-5"
+              aria-label="Join a session"
             >
-              <label
-                htmlFor="hero-code"
-                className="text-sm font-semibold text-foreground"
-              >
-                In the audience? Enter the code on the screen.
+              <label htmlFor="hero-code" className="label">
+                In the audience? Enter the code.
               </label>
-              <div className="mt-3 flex gap-2">
+              <div className="mt-1.5 flex gap-2">
                 <Input
                   id="hero-code"
                   inputMode="numeric"
@@ -200,99 +230,148 @@ const Landing = () => {
                   maxLength={SESSION_CODE_LENGTH}
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                  className="code-digits h-12 text-center text-xl md:text-xl"
-                  aria-describedby="hero-code-hint"
+                  className="code-digits h-14 w-full text-xl sm:w-40 md:text-xl"
                 />
-                <Button type="submit" variant="engaged" size="lg">
+                <Button type="submit" variant="outline" size="xl">
                   Join
                 </Button>
               </div>
-              <p id="hero-code-hint" className="mt-2 text-xs text-muted-foreground">
-                No sign-up. Your votes are anonymous.
-              </p>
             </form>
           </div>
-
-          <div className="animate-rise [animation-delay:120ms]">
-            <HeroPreview />
-            <p className="mt-4 text-center text-sm text-muted-foreground">
-              What the speaker sees during the talk
-            </p>
-          </div>
+          <p className="mt-4 text-sm text-muted-foreground">
+            Free for speakers. The audience needs no account and stays
+            anonymous.
+          </p>
         </div>
+
+        <TryIt />
       </section>
 
-      {/* How it works */}
-      <section className="mx-auto max-w-6xl px-6 py-16 md:py-20">
-        <p className="eyebrow">How it works</p>
-        <h2 className="mt-2 text-3xl font-bold sm:text-4xl">
-          From first slide to honest feedback in three steps
-        </h2>
-        <ol className="mt-10 grid gap-6 md:grid-cols-3">
-          {STEPS.map((step, index) => (
-            <li key={step.title} className="surface p-6">
-              <span className="font-display text-5xl font-extrabold text-primary/30">
-                {index + 1}
-              </span>
-              <h3 className="mt-3 text-xl font-semibold">{step.title}</h3>
-              <p className="mt-2 text-muted-foreground">{step.text}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      {/* Features */}
-      <section className="border-y border-border/70 bg-muted/40">
-        <div className="mx-auto max-w-6xl px-6 py-16 md:py-20">
-          <p className="eyebrow">Why speakers use it</p>
-          <h2 className="mt-2 max-w-2xl text-3xl font-bold sm:text-4xl">
-            Feedback forms arrive a week late. This arrives mid-sentence.
-          </h2>
-          <div className="mt-10 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
-            {FEATURES.map(({ icon: Icon, title, text }) => (
-              <div key={title}>
-                <div className="grid h-11 w-11 place-items-center rounded-xl bg-primary/15 text-primary">
-                  <Icon className="h-5 w-5" />
-                </div>
-                <h3 className="mt-4 text-lg font-semibold">{title}</h3>
-                <p className="mt-1.5 text-muted-foreground">{text}</p>
-              </div>
+      <section className="border-t">
+        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-14 sm:px-6 lg:grid-cols-[1fr_2fr] lg:gap-16 lg:py-20">
+          <h2 className="text-3xl font-bold sm:text-4xl">How it works</h2>
+          <ol className="border-t border-foreground">
+            {STEPS.map((step, index) => (
+              <li
+                key={step.title}
+                className="grid grid-cols-[2.5rem_1fr] gap-x-4 border-b py-6 sm:grid-cols-[3.5rem_1fr_1.4fr]"
+              >
+                <span
+                  className="font-display text-3xl font-extrabold tabular-nums leading-none"
+                  aria-hidden="true"
+                >
+                  {index + 1}
+                </span>
+                <h3 className="text-xl font-bold">{step.title}</h3>
+                <p className="col-start-2 mt-2 text-muted-foreground sm:col-start-3 sm:mt-0">
+                  {step.text}
+                </p>
+              </li>
             ))}
-          </div>
+          </ol>
         </div>
       </section>
 
-      {/* Two doors */}
-      <section className="mx-auto max-w-6xl px-6 py-16 md:py-20">
-        <div className="grid gap-6 md:grid-cols-2">
-          <div className="surface flex flex-col p-8">
-            <p className="eyebrow">For speakers and organisers</p>
-            <h2 className="mt-2 text-2xl font-bold">Run your next talk with a live gauge</h2>
-            <p className="mt-2 flex-1 text-muted-foreground">
-              Lectures, pitches, workshops, conference talks. Create a session,
-              share the code, and watch the room.
+      <section className="border-t">
+        <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-2 lg:gap-16 lg:py-20">
+          <div>
+            <h2 className="text-3xl font-bold sm:text-4xl">
+              What the speaker sees
+            </h2>
+            <p className="mt-4 max-w-md text-lg text-muted-foreground">
+              One number, big enough to read from the lectern. Everything else
+              waits below it until you have a second to look.
             </p>
-            <Button asChild size="lg" className="mt-6 self-start">
-              <Link to={hostPath}>
-                Create a session
-                <ArrowRight />
-              </Link>
-            </Button>
+            <PlainList items={SPEAKER_POINTS} />
           </div>
-          <div className="surface flex flex-col p-8">
-            <p className="eyebrow">For the audience</p>
-            <h2 className="mt-2 text-2xl font-bold">Got a code? You're ten seconds away</h2>
-            <p className="mt-2 flex-1 text-muted-foreground">
-              Type the code, pick a button. You can change your mind as often
-              as you like, and nobody knows it was you.
+          <Sample label="a talk that is slipping, three minutes in">
+            <div className="dark stage rounded-lg border p-5 sm:p-6">
+              <p className="mb-6 rounded-lg bg-losing-solid px-4 py-3 text-white">
+                <span className="block font-display text-lg font-bold">
+                  You're losing the room
+                </span>
+                <span className="text-sm font-medium">
+                  Change something now: slow down, recap, or ask the audience
+                  a question.
+                </span>
+              </p>
+              <RoomReadout positive={18} negative={35} showHint={false} />
+              <dl className="mt-6 grid grid-cols-2 border-t text-sm">
+                <div className="border-r py-3 pr-4">
+                  <dt className="text-muted-foreground">In the room</dt>
+                  <dd className="font-display text-2xl font-extrabold tabular-nums">
+                    58
+                  </dd>
+                </div>
+                <div className="py-3 pl-4">
+                  <dt className="text-muted-foreground">Votes</dt>
+                  <dd className="font-display text-2xl font-extrabold tabular-nums">
+                    53
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </Sample>
+        </div>
+      </section>
+
+      <section className="border-t">
+        <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-2 lg:gap-16 lg:py-20">
+          <div>
+            <h2 className="text-3xl font-bold sm:text-4xl">
+              What the audience sees
+            </h2>
+            <p className="mt-4 max-w-md text-lg text-muted-foreground">
+              Two buttons on a phone. That's the whole job, and it takes less
+              attention than checking the time.
             </p>
-            <Button asChild variant="engaged" size="lg" className="mt-6 self-start">
-              <Link to="/join">
-                Join a session
-                <ArrowRight />
-              </Link>
-            </Button>
+            <PlainList items={AUDIENCE_POINTS} />
           </div>
+          <Sample
+            label="someone who has just tapped Losing me"
+            className="w-full max-w-sm lg:justify-self-end"
+          >
+            <div className="rounded-lg border p-4">
+              <p className="font-display text-xl font-extrabold">
+                How is it going right now?
+              </p>
+              <div className="mt-4 grid gap-3">
+                <VoteButton
+                  type="positive"
+                  compact
+                  selected={false}
+                  dimmed
+                  onVote={noop}
+                />
+                <VoteButton
+                  type="negative"
+                  compact
+                  selected
+                  dimmed={false}
+                  onVote={noop}
+                />
+              </div>
+              <p className="mb-2 mt-5 font-semibold">
+                What's getting in the way?
+              </p>
+              <ReasonList selected={["Speaking too fast"]} onToggle={noop} />
+            </div>
+          </Sample>
+        </div>
+      </section>
+
+      <section className="border-t">
+        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-14 sm:px-6 lg:grid-cols-[1fr_2fr] lg:gap-16 lg:py-20">
+          <div>
+            <h2 className="text-3xl font-bold sm:text-4xl">Questions</h2>
+            <p className="mt-4 text-muted-foreground">
+              The ones people ask first.{" "}
+              <Link to="/faq" className="link">
+                See all of them
+              </Link>
+            </p>
+          </div>
+          <FaqList items={FAQS.slice(0, 5)} />
         </div>
       </section>
 

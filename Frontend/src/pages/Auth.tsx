@@ -1,21 +1,9 @@
 import { FormEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import {
-  AlertCircle,
-  BarChart3,
-  Eye,
-  EyeOff,
-  Loader2,
-  Lock,
-  Mail,
-  QrCode,
-  ShieldCheck,
-  User,
-} from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/context/AuthContext";
 import { apiFetch, errorMessage } from "@/lib/api";
@@ -23,21 +11,6 @@ import { apiFetch, errorMessage } from "@/lib/api";
 const MIN_PASSWORD_LENGTH = 6;
 
 type Mode = "login" | "signup";
-
-const SELLING_POINTS = [
-  {
-    icon: QrCode,
-    text: "A code and QR for every talk. Your audience joins in seconds.",
-  },
-  {
-    icon: BarChart3,
-    text: "One gauge that tells you if the room is with you, live.",
-  },
-  {
-    icon: ShieldCheck,
-    text: "Only you see the numbers. The audience stays anonymous.",
-  },
-];
 
 interface PasswordFieldProps {
   id: string;
@@ -59,14 +32,13 @@ const PasswordField = ({
     <div className="space-y-2">
       <Label htmlFor={id}>Password</Label>
       <div className="relative">
-        <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           id={id}
           type={visible ? "text" : "password"}
           autoComplete={autoComplete}
           required
           minLength={hint ? MIN_PASSWORD_LENGTH : undefined}
-          className="h-12 px-10"
+          className="h-12 pr-12"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           aria-describedby={hint ? `${id}-hint` : undefined}
@@ -82,7 +54,7 @@ const PasswordField = ({
         </button>
       </div>
       {hint && (
-        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
           {hint}
         </p>
       )}
@@ -158,154 +130,119 @@ const Auth = () => {
   const errorBanner = error && (
     <p
       role="alert"
-      className="flex items-start gap-2 rounded-xl bg-losing/10 px-4 py-3 text-sm font-medium text-losing"
+      className="flex items-start gap-2 border-l-2 border-losing pl-3 text-sm font-medium text-losing"
     >
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
       {error}
     </p>
   );
 
+  const switchMode = (next: Mode) => {
+    setError(null);
+    navigate(`/auth/${next}`, { replace: true });
+  };
+
   return (
-    <div className="min-h-[calc(100vh-4rem)] lg:grid lg:grid-cols-2">
-      {/* Brand panel (desktop only) */}
-      <aside className="dark stage spotlight hidden flex-col justify-center px-12 py-16 lg:flex">
-        <p className="eyebrow">For speakers</p>
-        <h2 className="mt-3 max-w-md text-4xl font-extrabold leading-tight">
-          Know if the room is with you{" "}
-          <span className="text-gradient">while you can still fix it.</span>
-        </h2>
-        <ul className="mt-10 space-y-5">
-          {SELLING_POINTS.map(({ icon: Icon, text }) => (
-            <li key={text} className="flex max-w-md items-start gap-4">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
-                <Icon className="h-5 w-5" />
-              </span>
-              <span className="pt-2 text-muted-foreground">{text}</span>
-            </li>
-          ))}
-        </ul>
-      </aside>
+    <main className="mx-auto max-w-md px-4 py-10 sm:px-6 sm:py-16">
+      <h1 className="text-4xl font-extrabold tracking-[-0.02em] sm:text-5xl">
+        {mode === "login" ? "Sign in" : "Create your account"}
+      </h1>
+      <p className="mt-3 text-muted-foreground">
+        {mode === "login"
+          ? "Sign in to run and review your sessions."
+          : "Speaker accounts are free. Audience members never need one."}
+      </p>
 
-      <main className="flex items-center justify-center px-6 py-10 sm:py-16">
-        <div className="w-full max-w-sm">
-          <h1 className="text-3xl font-extrabold">
-            {mode === "login" ? "Welcome back" : "Create your account"}
-          </h1>
-          <p className="mt-2 text-muted-foreground">
-            {mode === "login"
-              ? "Sign in to run and review your sessions."
-              : "Speaker accounts are free. Audience members never need one."}
-          </p>
+      {mode === "login" ? (
+        <form className="mt-8 space-y-5" onSubmit={(e) => handleAuth(e, "login")}>
+          <div className="space-y-2">
+            <Label htmlFor="login-email">Email</Label>
+            <Input
+              id="login-email"
+              type="email"
+              autoComplete="email"
+              required
+              placeholder="you@example.com"
+              className="h-12"
+              value={loginEmail}
+              onChange={(e) => setLoginEmail(e.target.value)}
+            />
+          </div>
+          <PasswordField
+            id="login-password"
+            value={loginPassword}
+            onChange={setLoginPassword}
+            autoComplete="current-password"
+          />
+          {errorBanner}
+          <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
+            {isLoading && <Loader2 className="animate-spin" />}
+            {isLoading ? "Signing in..." : "Sign in"}
+          </Button>
+        </form>
+      ) : (
+        <form className="mt-8 space-y-5" onSubmit={(e) => handleAuth(e, "signup")}>
+          <div className="space-y-2">
+            <Label htmlFor="signup-username">Username</Label>
+            <Input
+              id="signup-username"
+              type="text"
+              autoComplete="username"
+              required
+              maxLength={40}
+              placeholder="johnspeaker"
+              className="h-12"
+              value={signupUsername}
+              onChange={(e) => setSignupUsername(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="signup-email">Email</Label>
+            <Input
+              id="signup-email"
+              type="email"
+              autoComplete="email"
+              required
+              placeholder="you@example.com"
+              className="h-12"
+              value={signupEmail}
+              onChange={(e) => setSignupEmail(e.target.value)}
+            />
+          </div>
+          <PasswordField
+            id="signup-password"
+            value={signupPassword}
+            onChange={setSignupPassword}
+            autoComplete="new-password"
+            hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}
+          />
+          {errorBanner}
+          <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
+            {isLoading && <Loader2 className="animate-spin" />}
+            {isLoading ? "Creating account..." : "Create account"}
+          </Button>
+        </form>
+      )}
 
-          <Tabs
-            value={mode}
-            onValueChange={(tab) => {
-              setError(null);
-              navigate(`/auth/${tab}`, { replace: true });
-            }}
-            className="mt-8 w-full"
+      <div className="mt-8 space-y-2 border-t pt-6 text-sm text-muted-foreground">
+        <p>
+          {mode === "login" ? "No account yet? " : "Already have an account? "}
+          <button
+            type="button"
+            className="link"
+            onClick={() => switchMode(mode === "login" ? "signup" : "login")}
           >
-            <TabsList className="grid h-11 w-full grid-cols-2">
-              <TabsTrigger value="login" className="h-9">
-                Sign in
-              </TabsTrigger>
-              <TabsTrigger value="signup" className="h-9">
-                Sign up
-              </TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="login" className="mt-6">
-              <form className="space-y-5" onSubmit={(e) => handleAuth(e, "login")}>
-                <div className="space-y-2">
-                  <Label htmlFor="login-email">Email</Label>
-                  <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      id="login-email"
-                      type="email"
-                      autoComplete="email"
-                      required
-                      placeholder="you@example.com"
-                      className="h-12 pl-10"
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <PasswordField
-                  id="login-password"
-                  value={loginPassword}
-                  onChange={setLoginPassword}
-                  autoComplete="current-password"
-                />
-                {errorBanner}
-                <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
-                  {isLoading && <Loader2 className="animate-spin" />}
-                  {isLoading ? "Signing in..." : "Sign in"}
-                </Button>
-              </form>
-            </TabsContent>
-
-            <TabsContent value="signup" className="mt-6">
-              <form className="space-y-5" onSubmit={(e) => handleAuth(e, "signup")}>
-                <div className="space-y-2">
-                  <Label htmlFor="signup-username">Username</Label>
-                  <div className="relative">
-                    <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      id="signup-username"
-                      type="text"
-                      autoComplete="username"
-                      required
-                      maxLength={40}
-                      placeholder="johnspeaker"
-                      className="h-12 pl-10"
-                      value={signupUsername}
-                      onChange={(e) => setSignupUsername(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="signup-email">Email</Label>
-                  <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      id="signup-email"
-                      type="email"
-                      autoComplete="email"
-                      required
-                      placeholder="you@example.com"
-                      className="h-12 pl-10"
-                      value={signupEmail}
-                      onChange={(e) => setSignupEmail(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <PasswordField
-                  id="signup-password"
-                  value={signupPassword}
-                  onChange={setSignupPassword}
-                  autoComplete="new-password"
-                  hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}
-                />
-                {errorBanner}
-                <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
-                  {isLoading && <Loader2 className="animate-spin" />}
-                  {isLoading ? "Creating account..." : "Create account"}
-                </Button>
-              </form>
-            </TabsContent>
-          </Tabs>
-
-          <p className="mt-8 text-center text-sm text-muted-foreground">
-            Here to give feedback, not a talk?{" "}
-            <Link to="/join" className="font-semibold text-primary hover:underline">
-              Join with a code
-            </Link>
-          </p>
-        </div>
-      </main>
-    </div>
+            {mode === "login" ? "Create one" : "Sign in"}
+          </button>
+        </p>
+        <p>
+          Here to give feedback, not a talk?{" "}
+          <Link to="/join" className="link">
+            Join with a code
+          </Link>
+        </p>
+      </div>
+    </main>
   );
 };
 

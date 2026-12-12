@@ -13,7 +13,7 @@ const emojiOf = (key: string) =>
 // Emoji drifting up over the gauge as the audience reacts.
 export const ReactionFloaters = ({ items }: { items: FloatingReaction[] }) => (
   <div
-    className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl"
+    className="pointer-events-none absolute inset-0 overflow-hidden"
     aria-hidden="true"
   >
     {items.map((item) => (
@@ -31,20 +31,29 @@ export const ReactionFloaters = ({ items }: { items: FloatingReaction[] }) => (
 // Running totals per reaction.
 export const ReactionTotals = ({
   totals,
+  compact = false,
 }: {
   totals: Record<string, number>;
+  // Small label instead of a section heading (the speaker's side column).
+  compact?: boolean;
 }) => {
   const sum = REACTIONS.reduce((acc, r) => acc + (totals[r.key] || 0), 0);
   return (
-    <div className="surface p-5">
-      <p className="eyebrow">Reactions</p>
+    <div>
+      <h3
+        className={
+          compact ? "label font-sans tracking-normal" : "text-lg font-bold"
+        }
+      >
+        Reactions
+      </h3>
       {sum === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">
+        <p className="mt-2 text-sm text-muted-foreground">
           None yet. The audience can send applause and other reactions with one
           tap.
         </p>
       ) : (
-        <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+        <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
           {REACTIONS.map(({ key, emoji, label }) => (
             <li key={key} className="flex items-center gap-1.5" title={label}>
               <span className="text-2xl" aria-hidden="true">

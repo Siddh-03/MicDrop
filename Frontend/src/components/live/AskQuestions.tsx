@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { ArrowBigUp, Check, Loader2, MessageCircleQuestion, Send } from "lucide-react";
+import { ArrowBigUp, Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -46,18 +46,15 @@ const AskQuestions = ({ questions, upvoted, onAsk, onUpvote }: AskQuestionsProps
     <Sheet>
       <SheetTrigger asChild>
         <Button variant="outline" size="lg" className="w-full justify-between">
-          <span className="inline-flex items-center gap-2">
-            <MessageCircleQuestion />
-            Ask or upvote a question
-          </span>
-          <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-sm font-bold tabular-nums text-primary">
-            {openCount}
+          Ask or upvote a question
+          <span className="font-normal tabular-nums text-muted-foreground">
+            {openCount} open
           </span>
         </Button>
       </SheetTrigger>
       <SheetContent
         side="bottom"
-        className="mx-auto flex max-h-[88dvh] max-w-xl flex-col rounded-t-3xl"
+        className="mx-auto flex max-h-[88dvh] max-w-xl flex-col rounded-t-lg"
       >
         <SheetHeader className="text-left">
           <SheetTitle className="font-display text-2xl">Questions</SheetTitle>
@@ -94,7 +91,7 @@ const AskQuestions = ({ questions, upvoted, onAsk, onUpvote }: AskQuestionsProps
               {error || `${text.length}/${MAX_QUESTION_LENGTH}`}
             </p>
             <Button type="submit" disabled={trimmed.length < 3 || sending}>
-              {sending ? <Loader2 className="animate-spin" /> : <Send />}
+              {sending && <Loader2 className="animate-spin" />}
               Ask
             </Button>
           </div>
@@ -106,16 +103,13 @@ const AskQuestions = ({ questions, upvoted, onAsk, onUpvote }: AskQuestionsProps
               No questions yet. Be the first to ask.
             </p>
           ) : (
-            <ul className="space-y-2">
+            <ul className="border-t">
               {questions.map((question) => {
                 const mine = upvoted.includes(question.id);
                 return (
                   <li
                     key={question.id}
-                    className={cn(
-                      "flex items-start gap-3 rounded-xl border p-3",
-                      question.answered && "bg-muted/50"
-                    )}
+                    className="flex items-start gap-3 border-b py-3"
                   >
                     <button
                       type="button"
@@ -124,9 +118,9 @@ const AskQuestions = ({ questions, upvoted, onAsk, onUpvote }: AskQuestionsProps
                       aria-pressed={mine}
                       aria-label={`Upvote, ${question.votes} so far`}
                       className={cn(
-                        "flex h-14 w-12 shrink-0 flex-col items-center justify-center rounded-lg border transition-colors active:scale-95",
+                        "flex h-14 w-12 shrink-0 flex-col items-center justify-center rounded-lg border transition-colors",
                         mine
-                          ? "border-primary bg-primary text-primary-foreground"
+                          ? "border-foreground bg-foreground text-background"
                           : "border-input bg-background",
                         question.answered && "opacity-60"
                       )}

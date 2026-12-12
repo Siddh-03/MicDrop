@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, LogOut, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import Logo from "@/components/Logo";
@@ -9,10 +9,10 @@ import { cn } from "@/lib/utils";
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
-    "rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+    "rounded-sm py-1 text-sm font-medium underline-offset-[6px] transition-colors",
     isActive
-      ? "bg-accent text-accent-foreground"
-      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+      ? "text-foreground underline decoration-2"
+      : "text-muted-foreground hover:text-foreground"
   );
 
 const Navbar = () => {
@@ -43,55 +43,55 @@ const Navbar = () => {
 
   const navItems = isAuthenticated
     ? [
-        { label: "Dashboard", path: "/dashboard" },
+        { label: "Sessions", path: "/dashboard" },
         { label: "Join a session", path: "/join" },
         { label: "About", path: "/about" },
       ]
     : [
-        { label: "Home", path: "/" },
         { label: "Join a session", path: "/join" },
         { label: "About", path: "/about" },
       ];
 
   return (
-    <header className="sticky top-0 z-50 border-b border-border/70 bg-background/80 backdrop-blur-md">
+    <header className="sticky top-0 z-50 border-b bg-background">
       <nav
         className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6"
         aria-label="Main"
       >
-        <Link
-          to={isAuthenticated ? "/dashboard" : "/"}
-          className="rounded-lg"
-          aria-label="MicDrop home"
-        >
-          <Logo />
-        </Link>
+        <div className="flex items-center gap-8">
+          <Link
+            to={isAuthenticated ? "/dashboard" : "/"}
+            className="rounded-md"
+            aria-label="MicDrop home"
+          >
+            <Logo />
+          </Link>
+          <div className="hidden items-center gap-6 md:flex">
+            {navItems.map((item) => (
+              <NavLink key={item.path} to={item.path} end className={linkClass}>
+                {item.label}
+              </NavLink>
+            ))}
+          </div>
+        </div>
 
         {/* Desktop */}
-        <div className="hidden items-center gap-1 md:flex">
-          {navItems.map((item) => (
-            <NavLink key={item.path} to={item.path} end className={linkClass}>
-              {item.label}
-            </NavLink>
-          ))}
-          <div className="ml-3 flex items-center gap-2">
-            <ThemeToggle />
-            {authState.status === "loading" ? null : isAuthenticated ? (
-              <Button variant="outline" size="sm" onClick={handleLogout}>
-                <LogOut />
-                Log out
+        <div className="hidden items-center gap-2 md:flex">
+          <ThemeToggle />
+          {authState.status === "loading" ? null : isAuthenticated ? (
+            <Button variant="outline" size="sm" onClick={handleLogout}>
+              Log out
+            </Button>
+          ) : (
+            <>
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/auth/login">Log in</Link>
               </Button>
-            ) : (
-              <>
-                <Button asChild variant="ghost" size="sm">
-                  <Link to="/auth/login">Log in</Link>
-                </Button>
-                <Button asChild size="sm">
-                  <Link to="/auth/signup">Host a session</Link>
-                </Button>
-              </>
-            )}
-          </div>
+              <Button asChild size="sm">
+                <Link to="/auth/signup">Host a session</Link>
+              </Button>
+            </>
+          )}
         </div>
 
         {/* Mobile */}
@@ -111,37 +111,35 @@ const Navbar = () => {
       </nav>
 
       {isMenuOpen && (
-        <div
-          id="mobile-menu"
-          className="border-t border-border/70 px-4 pb-4 pt-2 md:hidden"
-        >
-          <div className="flex flex-col gap-1">
+        <div id="mobile-menu" className="border-t px-4 pb-4 md:hidden">
+          <div className="flex flex-col">
             {navItems.map((item) => (
               <NavLink
                 key={item.path}
                 to={item.path}
                 end
-                className={(state) => cn(linkClass(state), "py-3 text-base")}
+                className={({ isActive }) =>
+                  cn(
+                    "border-b py-3.5 text-base font-medium",
+                    isActive ? "text-foreground" : "text-muted-foreground"
+                  )
+                }
               >
                 {item.label}
               </NavLink>
             ))}
-            <div className="mt-2 grid gap-2">
+            <div className="mt-4 grid gap-2">
               {isAuthenticated ? (
                 <Button variant="outline" size="lg" onClick={handleLogout}>
-                  <LogOut />
                   Log out
                 </Button>
               ) : (
                 <>
+                  <Button asChild size="lg">
+                    <Link to="/auth/signup">Host a session</Link>
+                  </Button>
                   <Button asChild variant="outline" size="lg">
                     <Link to="/auth/login">Log in</Link>
-                  </Button>
-                  <Button asChild size="lg">
-                    <Link to="/auth/signup">
-                      <LayoutDashboard />
-                      Host a session
-                    </Link>
                   </Button>
                 </>
               )}

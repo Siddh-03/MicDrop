@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, Loader2, Radio } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
 import SessionFields from "@/components/SessionFields";
@@ -57,91 +57,81 @@ const CreateSession = () => {
 
   if (created) {
     return (
-      <div className="spotlight min-h-[calc(100vh-4rem)]">
-        <main className="mx-auto max-w-2xl px-6 py-10 sm:py-16">
-          <div className="surface animate-rise p-6 text-center sm:p-10">
-            <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-engaged/15 text-engaged">
-              <CheckCircle2 className="h-7 w-7" />
-            </div>
-            <h1 className="mt-5 text-3xl font-extrabold">Your session is ready</h1>
-            <p className="mt-2 text-muted-foreground">
-              "{created.title}" · {formatDateTime(created.scheduledFor)} ·{" "}
-              {created.gracePeriod} min grace period
-            </p>
+      <main className="mx-auto max-w-2xl px-4 py-10 sm:px-6 sm:py-16">
+        <h1 className="text-4xl font-extrabold tracking-[-0.02em] sm:text-5xl">
+          Your session is ready
+        </h1>
+        <p className="mt-3 text-muted-foreground">
+          "{created.title}" · {formatDateTime(created.scheduledFor)} ·{" "}
+          {created.gracePeriod} min grace period
+        </p>
 
-            <div className="my-8 rounded-2xl border bg-muted/40 p-6">
-              <SessionShare sessionCode={created.sessionCode} />
-            </div>
+        <div className="my-8 border-y py-8">
+          <SessionShare sessionCode={created.sessionCode} />
+        </div>
 
-            <div className="flex flex-col justify-center gap-3 sm:flex-row">
-              <Button
-                variant="hero"
-                size="lg"
-                onClick={() => navigate(`/session/${created.sessionCode}/dashboard`)}
-              >
-                <Radio />
-                Open the stage view
-              </Button>
-              <Button asChild variant="outline" size="lg">
-                <Link to="/dashboard">Back to dashboard</Link>
-              </Button>
-            </div>
-            <p className="mt-4 text-sm text-muted-foreground">
-              Nothing goes live until you press Start in the stage view.
-            </p>
-          </div>
-        </main>
-      </div>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Button
+            size="lg"
+            onClick={() => navigate(`/session/${created.sessionCode}/dashboard`)}
+          >
+            Open the stage view
+          </Button>
+          <Button asChild variant="outline" size="lg">
+            <Link to="/dashboard">Back to sessions</Link>
+          </Button>
+        </div>
+        <p className="mt-4 text-sm text-muted-foreground">
+          Nothing goes live until you press Start in the stage view.
+        </p>
+      </main>
     );
   }
 
   return (
-    <div className="spotlight min-h-[calc(100vh-4rem)]">
-      <main className="mx-auto max-w-5xl px-6 py-8 sm:py-12">
-        <Link
-          to="/dashboard"
-          className="inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground"
+    <main className="mx-auto max-w-xl px-4 py-8 sm:px-6 sm:py-12">
+      <Link
+        to="/dashboard"
+        className="inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Sessions
+      </Link>
+
+      <form onSubmit={handleCreateSession} className="mt-6">
+        <h1 className="text-4xl font-extrabold tracking-[-0.02em] sm:text-5xl">
+          New session
+        </h1>
+        <p className="mb-8 mt-3 text-muted-foreground">
+          Set it up now, go live when you step on stage.
+        </p>
+
+        <SessionFields values={values} onChange={setValues} idPrefix="create" />
+
+        <Button
+          type="submit"
+          size="lg"
+          className="mt-8 w-full sm:w-auto sm:min-w-56"
+          disabled={!isSessionFormComplete(values) || isCreating}
         >
-          <ArrowLeft className="h-4 w-4" />
-          Dashboard
-        </Link>
+          {isCreating && <Loader2 className="animate-spin" />}
+          {isCreating ? "Creating session..." : "Create session"}
+        </Button>
+      </form>
 
-        <div className="mt-6 grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
-          <form onSubmit={handleCreateSession} className="surface p-6 sm:p-8">
-            <h1 className="text-3xl font-extrabold">New session</h1>
-            <p className="mb-8 mt-2 text-muted-foreground">
-              Set it up now, go live when you step on stage.
-            </p>
-
-            <SessionFields values={values} onChange={setValues} idPrefix="create" />
-
-            <Button
-              type="submit"
-              size="lg"
-              className="mt-8 w-full"
-              disabled={!isSessionFormComplete(values) || isCreating}
-            >
-              {isCreating && <Loader2 className="animate-spin" />}
-              {isCreating ? "Creating session..." : "Create session"}
-            </Button>
-          </form>
-
-          <aside className="lg:pt-8">
-            <p className="eyebrow">What happens next</p>
-            <ol className="mt-4 space-y-4">
-              {NEXT_STEPS.map((step, index) => (
-                <li key={step} className="flex items-start gap-3">
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-bold text-primary">
-                    {index + 1}
-                  </span>
-                  <span className="pt-0.5 text-muted-foreground">{step}</span>
-                </li>
-              ))}
-            </ol>
-          </aside>
-        </div>
-      </main>
-    </div>
+      <section className="mt-12 border-t pt-6" aria-labelledby="next-steps">
+        <h2 id="next-steps" className="text-lg font-bold">
+          What happens next
+        </h2>
+        <ol className="mt-3 list-decimal space-y-2 pl-5 text-muted-foreground marker:font-semibold marker:text-foreground">
+          {NEXT_STEPS.map((step) => (
+            <li key={step} className="pl-1">
+              {step}
+            </li>
+          ))}
+        </ol>
+      </section>
+    </main>
   );
 };
 

@@ -1,18 +1,8 @@
-import { ReactNode, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import {
-  ArrowLeft,
-  CalendarDays,
-  Check,
-  CircleAlert,
-  Clock,
-  Download,
-  FileBarChart,
-  Radio,
-  Star,
-  Table2,
-} from "lucide-react";
+import { ArrowLeft, Check, Download, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import Figures from "@/components/Figures";
 import TimeSeriesChart from "@/components/charts/TimeSeriesChart";
 import FeedbackPanel from "@/components/live/FeedbackPanel";
 import { ReactionTotals } from "@/components/live/ReactionStream";
@@ -29,7 +19,6 @@ import {
   SessionWithReport,
   TimelinePoint,
 } from "@/lib/session";
-import { cn } from "@/lib/utils";
 
 const percent = (value: number | null | undefined) =>
   value === null || value === undefined ? "--" : `${Math.round(value)}%`;
@@ -39,31 +28,6 @@ const scoreClass = (value: number | null | undefined) =>
   value === null || value === undefined
     ? "text-muted-foreground"
     : levelTextClass[getEngagement(value, 100 - value).level];
-
-const Kpi = ({
-  label,
-  value,
-  detail,
-  valueClass,
-}: {
-  label: string;
-  value: ReactNode;
-  detail?: string;
-  valueClass?: string;
-}) => (
-  <div className="surface p-5">
-    <p className="eyebrow">{label}</p>
-    <p
-      className={cn(
-        "mt-2 font-display text-4xl font-extrabold leading-none tabular-nums",
-        valueClass
-      )}
-    >
-      {value}
-    </p>
-    {detail && <p className="mt-2 text-sm text-muted-foreground">{detail}</p>}
-  </div>
-);
 
 const csvCell = (value: string | number) => {
   const text = String(value);
@@ -172,12 +136,11 @@ const SessionReport = () => {
     return (
       <MessageState
         tone="error"
-        icon={<CircleAlert />}
         title="We couldn't open this report"
         description={error || "The session could not be loaded."}
       >
         <Button asChild>
-          <Link to="/dashboard">Back to dashboard</Link>
+          <Link to="/dashboard">Back to sessions</Link>
         </Button>
       </MessageState>
     );
@@ -186,18 +149,16 @@ const SessionReport = () => {
   if (session.status !== "completed") {
     return (
       <MessageState
-        icon={<FileBarChart />}
         title="The report comes after the talk"
         description={`"${session.title}" has not ended yet. Its report is written the moment you end the session.`}
       >
         <Button asChild>
           <Link to={`/session/${session.sessionCode}/dashboard`}>
-            <Radio />
             Open the stage view
           </Link>
         </Button>
         <Button asChild variant="outline">
-          <Link to="/dashboard">Back to dashboard</Link>
+          <Link to="/dashboard">Back to sessions</Link>
         </Button>
       </MessageState>
     );
@@ -206,12 +167,11 @@ const SessionReport = () => {
   if (!summary) {
     return (
       <MessageState
-        icon={<FileBarChart />}
         title="No report for this session"
         description="This session ended before reports were recorded, so there is nothing to show."
       >
         <Button asChild>
-          <Link to="/dashboard">Back to dashboard</Link>
+          <Link to="/dashboard">Back to sessions</Link>
         </Button>
       </MessageState>
     );
@@ -239,211 +199,201 @@ const SessionReport = () => {
   const maxRating = Math.max(1, ...ratingRows.map((row) => row.count));
 
   return (
-    <div className="spotlight min-h-[calc(100vh-4rem)]">
-      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
-        <Link
-          to="/dashboard"
-          className="inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Dashboard
-        </Link>
+    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+      <Link
+        to="/dashboard"
+        className="inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Sessions
+      </Link>
 
-        <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="min-w-0">
-            <p className="eyebrow">Session report</p>
-            <h1 className="mt-1 break-words text-3xl font-extrabold sm:text-4xl">
-              {session.title}
-            </h1>
-            <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <CalendarDays className="h-4 w-4" />
-                {formatDateTime(session.startedAt ?? session.scheduledFor)}
-              </span>
-              {durationSeconds !== null && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Clock className="h-4 w-4" />
-                  Live for {formatCountdown(durationSeconds)}
-                </span>
-              )}
+      <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-muted-foreground">
+            Session report · {formatDateTime(session.startedAt ?? session.scheduledFor)}
+            {durationSeconds !== null &&
+              ` · live for ${formatCountdown(durationSeconds)}`}
+          </p>
+          <h1 className="mt-1 break-words text-4xl font-extrabold tracking-[-0.02em] sm:text-5xl">
+            {session.title}
+          </h1>
+        </div>
+        <Button
+          variant="outline"
+          onClick={() => downloadCsv(session, timeline)}
+          disabled={timeline.length === 0}
+        >
+          <Download />
+          Export timeline (CSV)
+        </Button>
+      </div>
+
+      <p className="mt-6 max-w-3xl font-display text-2xl font-bold leading-snug sm:text-3xl">
+        {verdict(summary)}
+      </p>
+
+      <Figures
+        className="mt-8"
+        columns={3}
+        aria-label="Headline numbers"
+        items={[
+          {
+            label: "Average engagement",
+            value: percent(summary.averageEngagement),
+            valueClass: scoreClass(summary.averageEngagement),
+            detail: "Mean of every sample with votes",
+          },
+          {
+            label: "Engagement at the end",
+            value: percent(summary.finalEngagement),
+            valueClass: scoreClass(summary.finalEngagement),
+            detail: `${summary.finalPositive} engaged · ${summary.finalNegative} losing me`,
+          },
+          {
+            label: "Lowest point",
+            value: percent(summary.lowestEngagement),
+            valueClass: scoreClass(summary.lowestEngagement),
+            detail:
+              summary.alertCount === 0
+                ? "The alert never fired"
+                : `Alert fired ${summary.alertCount === 1 ? "once" : `${summary.alertCount} times`}`,
+          },
+          {
+            label: "Peak audience",
+            value: summary.peakAudience,
+            detail: "Most people connected at once",
+          },
+          {
+            label: "People who voted",
+            value: summary.totalVoters,
+            detail:
+              voterShare === null
+                ? "Nobody joined"
+                : `${voterShare}% of the peak audience`,
+          },
+          {
+            label: "Average rating",
+            value:
+              summary.averageRating === null
+                ? "--"
+                : summary.averageRating.toFixed(1),
+            detail:
+              summary.ratingCount === 0
+                ? "No ratings given"
+                : `From ${summary.ratingCount} ${summary.ratingCount === 1 ? "rating" : "ratings"}, out of 5`,
+          },
+        ]}
+      />
+
+      {/* Engagement over time */}
+      <section className="mt-12" aria-labelledby="engagement-chart">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="engagement-chart" className="text-2xl font-bold">
+              Engagement over the session
+            </h2>
+            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+              Share of "Engaged" votes among the people voting at each moment.
+              Gaps mean nobody had a vote in.
+              {summary.pulseChecks.length > 0 &&
+                " Dotted vertical lines are pulse checks, where the votes were cleared."}
             </p>
           </div>
           <Button
             variant="outline"
-            onClick={() => downloadCsv(session, timeline)}
-            disabled={timeline.length === 0}
+            size="sm"
+            onClick={() => setShowTable((open) => !open)}
+            aria-expanded={showTable}
+            aria-controls="timeline-table"
           >
-            <Download />
-            Export timeline (CSV)
+            {showTable ? "Hide data table" : "Show data table"}
           </Button>
         </div>
+        <TimeSeriesChart
+          className="mt-4"
+          points={engagementPoints}
+          label="Engagement"
+          yMax={100}
+          height={260}
+          formatValue={(value) => `${Math.round(value)}%`}
+          threshold={{ value: ALERT_THRESHOLD, label: `Alert line ${ALERT_THRESHOLD}%` }}
+          markers={summary.pulseChecks.map((t) => ({ t, label: "Pulse check" }))}
+          emptyText="Not enough votes were recorded to draw a trend."
+        />
 
-        <p className="mt-6 max-w-3xl text-lg">{verdict(summary)}</p>
-
-        <section
-          className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3"
-          aria-label="Headline numbers"
-        >
-          <Kpi
-            label="Average engagement"
-            value={percent(summary.averageEngagement)}
-            valueClass={scoreClass(summary.averageEngagement)}
-            detail="Mean of every sample with votes"
-          />
-          <Kpi
-            label="Engagement at the end"
-            value={percent(summary.finalEngagement)}
-            valueClass={scoreClass(summary.finalEngagement)}
-            detail={`${summary.finalPositive} engaged · ${summary.finalNegative} losing me`}
-          />
-          <Kpi
-            label="Lowest point"
-            value={percent(summary.lowestEngagement)}
-            valueClass={scoreClass(summary.lowestEngagement)}
-            detail={
-              summary.alertCount === 0
-                ? "The alert never fired"
-                : `Alert fired ${summary.alertCount === 1 ? "once" : `${summary.alertCount} times`}`
-            }
-          />
-          <Kpi
-            label="Peak audience"
-            value={summary.peakAudience}
-            detail="Most people connected at once"
-          />
-          <Kpi
-            label="People who voted"
-            value={summary.totalVoters}
-            detail={
-              voterShare === null
-                ? "Nobody joined"
-                : `${voterShare}% of the peak audience`
-            }
-          />
-          <Kpi
-            label="Average rating"
-            value={
-              summary.averageRating === null ? "--" : summary.averageRating.toFixed(1)
-            }
-            detail={
-              summary.ratingCount === 0
-                ? "No ratings given"
-                : `From ${summary.ratingCount} ${summary.ratingCount === 1 ? "rating" : "ratings"}, out of 5`
-            }
-          />
-        </section>
-
-        {/* Engagement over time */}
-        <section className="surface mt-6 p-5 sm:p-6" aria-labelledby="engagement-chart">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 id="engagement-chart" className="text-xl font-bold">
-                Engagement over the session
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Share of "Engaged" votes among the people voting at each moment.
-                Gaps mean nobody had a vote in.
-                {summary.pulseChecks.length > 0 &&
-                  " Dotted vertical lines are pulse checks, where the votes were cleared."}
-              </p>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowTable((open) => !open)}
-              aria-expanded={showTable}
-              aria-controls="timeline-table"
-            >
-              <Table2 />
-              {showTable ? "Hide data table" : "Show data table"}
-            </Button>
-          </div>
-          <TimeSeriesChart
-            className="mt-4"
-            points={engagementPoints}
-            label="Engagement"
-            yMax={100}
-            height={260}
-            formatValue={(value) => `${Math.round(value)}%`}
-            threshold={{ value: ALERT_THRESHOLD, label: `Alert line ${ALERT_THRESHOLD}%` }}
-            markers={summary.pulseChecks.map((t) => ({ t, label: "Pulse check" }))}
-            emptyText="Not enough votes were recorded to draw a trend."
-          />
-
-          {showTable && (
-            <div
-              id="timeline-table"
-              className="mt-4 max-h-80 overflow-auto rounded-xl border"
-            >
-              <table className="w-full text-left text-sm tabular-nums">
-                <thead className="sticky top-0 bg-muted text-xs uppercase tracking-wide text-muted-foreground">
-                  <tr>
-                    <th scope="col" className="px-3 py-2 font-semibold">Time</th>
-                    <th scope="col" className="px-3 py-2 text-right font-semibold">In the room</th>
-                    <th scope="col" className="px-3 py-2 text-right font-semibold">Engaged</th>
-                    <th scope="col" className="px-3 py-2 text-right font-semibold">Losing me</th>
-                    <th scope="col" className="px-3 py-2 text-right font-semibold">Engagement</th>
+        {showTable && (
+          <div id="timeline-table" className="mt-4 max-h-80 overflow-auto border-y">
+            <table className="w-full text-left text-sm tabular-nums">
+              <thead className="sticky top-0 bg-background text-muted-foreground">
+                <tr className="border-b">
+                  <th scope="col" className="py-2 pr-3 font-medium">Time</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">In the room</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Engaged</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Losing me</th>
+                  <th scope="col" className="py-2 pl-3 text-right font-medium">Engagement</th>
+                </tr>
+              </thead>
+              <tbody>
+                {timeline.map((point, index) => (
+                  <tr key={`${point.t}-${index}`} className="border-b last:border-b-0">
+                    <td className="py-1.5 pr-3">{formatCountdown(point.t)}</td>
+                    <td className="px-3 py-1.5 text-right">{point.audience}</td>
+                    <td className="px-3 py-1.5 text-right">{point.positive}</td>
+                    <td className="px-3 py-1.5 text-right">{point.negative}</td>
+                    <td className="py-1.5 pl-3 text-right">
+                      {percent(engagementPercent(point.positive, point.negative))}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {timeline.map((point, index) => (
-                    <tr key={`${point.t}-${index}`} className="border-t">
-                      <td className="px-3 py-1.5">{formatCountdown(point.t)}</td>
-                      <td className="px-3 py-1.5 text-right">{point.audience}</td>
-                      <td className="px-3 py-1.5 text-right">{point.positive}</td>
-                      <td className="px-3 py-1.5 text-right">{point.negative}</td>
-                      <td className="px-3 py-1.5 text-right">
-                        {percent(engagementPercent(point.positive, point.negative))}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
-        {/* Audience over time: its own chart, its own scale */}
-        <section className="surface mt-6 p-5 sm:p-6" aria-labelledby="audience-chart">
-          <h2 id="audience-chart" className="text-xl font-bold">
-            People in the room
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Audience members connected at each moment.
-          </p>
-          <TimeSeriesChart
-            className="mt-4"
-            points={audiencePoints}
-            label="People"
-            yMax={maxAudience}
-            height={180}
-            formatValue={(value) => String(Math.round(value))}
-            emptyText="No audience data was recorded."
-          />
-        </section>
+      {/* Audience over time: its own chart, its own scale */}
+      <section className="mt-12 border-t pt-8" aria-labelledby="audience-chart">
+        <h2 id="audience-chart" className="text-2xl font-bold">
+          People in the room
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Audience members connected at each moment.
+        </p>
+        <TimeSeriesChart
+          className="mt-4"
+          points={audiencePoints}
+          label="People"
+          yMax={maxAudience}
+          height={180}
+          formatValue={(value) => String(Math.round(value))}
+          emptyText="No audience data was recorded."
+        />
+      </section>
 
-        <h2 className="mb-3 mt-8 text-xl font-bold">What the audience told you</h2>
+      <section className="mt-12 border-t pt-8">
+        <h2 className="mb-5 text-2xl font-bold">What the audience told you</h2>
         <FeedbackPanel feedback={feedback} />
 
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          <section className="surface p-5" aria-labelledby="rating-dist">
-            <h3 id="rating-dist" className="eyebrow">
+        <div className="mt-8 grid gap-x-10 gap-y-8 md:grid-cols-2">
+          <section aria-labelledby="rating-dist">
+            <h3 id="rating-dist" className="text-lg font-bold">
               Rating breakdown
             </h3>
             {summary.ratingCount === 0 ? (
-              <p className="mt-4 text-sm text-muted-foreground">No ratings were given.</p>
+              <p className="mt-2 text-sm text-muted-foreground">No ratings were given.</p>
             ) : (
-              <ul className="mt-4 space-y-2">
+              <ul className="mt-3 space-y-2">
                 {ratingRows.map(({ stars, count }) => (
                   <li key={stars} className="flex items-center gap-3">
                     <span className="inline-flex w-10 shrink-0 items-center gap-1 text-sm font-medium tabular-nums">
                       {stars}
-                      <Star className="h-3.5 w-3.5 fill-warning text-warning" aria-hidden="true" />
+                      <Star className="h-3.5 w-3.5 fill-foreground text-foreground" aria-hidden="true" />
                       <span className="sr-only">stars</span>
                     </span>
-                    <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-muted">
+                    <div className="h-2.5 flex-1 overflow-hidden rounded-sm bg-accent">
                       <div
-                        className="h-full rounded-full bg-primary"
+                        className="h-full bg-foreground"
                         style={{ width: `${(count / maxRating) * 100}%` }}
                       />
                     </div>
@@ -457,49 +407,49 @@ const SessionReport = () => {
           </section>
           <ReactionTotals totals={summary.reactions ?? {}} />
         </div>
+      </section>
 
-        <section className="surface mt-4 p-5" aria-labelledby="report-questions">
-          <div className="flex items-baseline justify-between gap-3">
-            <h3 id="report-questions" className="eyebrow">
-              Questions from the room
-            </h3>
-            <p className="text-sm text-muted-foreground">
-              {questions.length} asked · {questions.filter((q) => q.answered).length} answered
-            </p>
-          </div>
-          {questions.length === 0 ? (
-            <p className="mt-4 text-sm text-muted-foreground">
-              No questions were asked.
-            </p>
-          ) : (
-            <ul className="mt-4 divide-y">
-              {questions.map((question, index) => (
-                <li key={index} className="flex items-start gap-3 py-3">
-                  <span className="w-12 shrink-0 rounded-lg bg-primary/15 py-1 text-center font-display text-lg font-bold tabular-nums text-primary">
-                    {question.votes}
-                    <span className="sr-only"> upvotes</span>
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words font-medium">{question.text}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {typeof question.askedAt === "number" &&
-                        `Asked ${formatCountdown(question.askedAt)} in · `}
-                      {question.answered ? (
-                        <span className="inline-flex items-center gap-1 font-semibold text-engaged">
-                          <Check className="h-3 w-3" /> Answered
-                        </span>
-                      ) : (
-                        "Not answered during the session"
-                      )}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </main>
-    </div>
+      <section className="mt-12 border-t pt-8" aria-labelledby="report-questions">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 id="report-questions" className="text-2xl font-bold">
+            Questions from the room
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {questions.length} asked · {questions.filter((q) => q.answered).length} answered
+          </p>
+        </div>
+        {questions.length === 0 ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            No questions were asked.
+          </p>
+        ) : (
+          <ul className="mt-4 border-t">
+            {questions.map((question, index) => (
+              <li key={index} className="flex items-start gap-4 border-b py-3">
+                <span className="w-10 shrink-0 font-display text-2xl font-extrabold leading-none tabular-nums">
+                  {question.votes}
+                  <span className="sr-only"> upvotes</span>
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="break-words font-medium">{question.text}</p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    {typeof question.askedAt === "number" &&
+                      `Asked ${formatCountdown(question.askedAt)} in · `}
+                    {question.answered ? (
+                      <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+                        <Check className="h-3.5 w-3.5" /> Answered
+                      </span>
+                    ) : (
+                      "Not answered during the session"
+                    )}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </main>
   );
 };
 

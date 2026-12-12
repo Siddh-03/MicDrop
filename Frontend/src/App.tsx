@@ -97,7 +97,7 @@ const AppContent = () => {
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
-    <ThemeProvider defaultTheme="dark" storageKey="micdrop-ui-theme">
+    <ThemeProvider defaultTheme="light" storageKey="micdrop-ui-theme">
       <TooltipProvider>
         <Toaster />
         <Sonner />

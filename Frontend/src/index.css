@@ -4,124 +4,124 @@
 
 /*
   MicDrop design tokens.
-  Violet is the brand. Green ("engaged") and rose ("losing me") are the two
-  signals the whole product is built around, so they get their own tokens.
-  Every foreground/background pair below is chosen to keep text at WCAG AA,
-  and the green leans teal so the two signals stay apart for red-green
-  colour-blind viewers (they are also always paired with an icon and a label).
+
+  The look is a printed cue sheet: black type on white, hairline rules, one
+  flat brand colour. Ink does the work (buttons, headings, bars); violet marks
+  the brand (logo, links, focus, the live dot, chart lines); green and red are
+  reserved for the two votes and nothing else.
+
+  Text on a signal colour, and a signal colour used as text on the page, both
+  meet WCAG AA (4.5:1). The two votes never rely on colour alone: each one
+  always comes with its own icon and label.
 */
 @layer base {
   :root {
-    --background: 250 33% 98%;
-    --foreground: 252 32% 10%;
+    --background: 0 0% 100%;
+    --foreground: 0 0% 7%;
 
     --card: 0 0% 100%;
-    --card-foreground: 252 32% 10%;
+    --card-foreground: 0 0% 7%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 252 32% 10%;
+    --popover-foreground: 0 0% 7%;
 
-    --primary: 262 83% 56%;
+    /* Primary is ink: the solid black button. */
+    --primary: 0 0% 7%;
     --primary-foreground: 0 0% 100%;
-    --primary-glow: 280 87% 62%;
 
-    --secondary: 250 24% 93%;
-    --secondary-foreground: 252 32% 14%;
+    --brand: 255 78% 54%;
+    --brand-foreground: 0 0% 100%;
 
-    --muted: 250 24% 94%;
-    --muted-foreground: 250 10% 38%;
+    --secondary: 60 10% 96%;
+    --secondary-foreground: 0 0% 7%;
 
-    --accent: 262 85% 95%;
-    --accent-foreground: 262 70% 30%;
+    --muted: 60 10% 96%;
+    --muted-foreground: 0 0% 36%;
 
-    --destructive: 0 72% 48%;
+    --accent: 60 10% 92%;
+    --accent-foreground: 0 0% 7%;
+
+    --destructive: 352 70% 50%;
     --destructive-foreground: 0 0% 100%;
 
-    --engaged: 175 77% 26%;
+    --engaged: 159 84% 27%;
     --engaged-foreground: 0 0% 100%;
-    --losing: 345 83% 41%;
+    --losing: 352 70% 50%;
     --losing-foreground: 0 0% 100%;
-    --warning: 30 92% 36%;
+    /* The same two colours as solid fills (vote buttons, the alert banner).
+       They carry white text and do not change with the theme. */
+    --engaged-solid: 159 84% 27%;
+    --losing-solid: 352 70% 50%;
+    --warning: 34 100% 28%;
     --warning-foreground: 0 0% 100%;
 
-    --border: 250 18% 87%;
-    --input: 250 18% 80%;
-    --ring: 262 83% 56%;
+    /* border = hairline rules, input = the edge of a control (3:1 on white). */
+    --border: 60 6% 88%;
+    --input: 60 2% 55%;
+    --ring: 255 78% 54%;
 
-    --radius: 0.9rem;
+    --radius: 0.5rem;
 
-    --gradient-primary: linear-gradient(135deg, hsl(262 83% 56%) 0%, hsl(286 80% 50%) 100%);
-    --gradient-hero: linear-gradient(135deg, hsl(262 83% 56%) 0%, hsl(286 80% 50%) 55%, hsl(322 80% 52%) 100%);
-    --gradient-text: var(--gradient-hero);
-    --gradient-card: linear-gradient(180deg, hsl(0 0% 100%) 0%, hsl(250 40% 99%) 100%);
-    --shadow-glow: 0 12px 40px -12px hsl(262 83% 56% / 0.55);
-    --shadow-card: 0 1px 2px hsl(252 32% 10% / 0.04), 0 8px 28px -12px hsl(252 32% 10% / 0.14);
-    --transition-smooth: cubic-bezier(0.4, 0, 0.2, 1);
-    --transition-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
-
-    --sidebar-background: 250 33% 98%;
-    --sidebar-foreground: 252 32% 10%;
-    --sidebar-primary: 262 83% 56%;
+    --sidebar-background: 60 10% 96%;
+    --sidebar-foreground: 0 0% 7%;
+    --sidebar-primary: 0 0% 7%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 262 85% 95%;
-    --sidebar-accent-foreground: 262 70% 30%;
-    --sidebar-border: 250 18% 87%;
-    --sidebar-ring: 262 83% 56%;
+    --sidebar-accent: 60 10% 92%;
+    --sidebar-accent-foreground: 0 0% 7%;
+    --sidebar-border: 60 6% 88%;
+    --sidebar-ring: 255 78% 54%;
   }
 
-  /* The dark theme is the "stage": near-black with a violet cast. It is also
-     applied to single sections (class="dark") that should always look lit. */
+  /* Dark is the same sheet inverted: plain near-black, no tint. It is also
+     applied to the speaker's live view (class="dark"), because a bright
+     screen in a dimmed room is the last thing a speaker needs. */
   .dark {
-    --background: 252 32% 5%;
-    --foreground: 250 24% 96%;
+    --background: 0 0% 7%;
+    --foreground: 60 8% 95%;
 
-    --card: 252 26% 9%;
-    --card-foreground: 250 24% 96%;
+    --card: 60 2% 11%;
+    --card-foreground: 60 8% 95%;
 
-    --popover: 252 26% 9%;
-    --popover-foreground: 250 24% 96%;
+    --popover: 60 2% 11%;
+    --popover-foreground: 60 8% 95%;
 
-    --primary: 258 95% 74%;
-    --primary-foreground: 252 45% 9%;
-    --primary-glow: 290 90% 70%;
+    --primary: 60 8% 95%;
+    --primary-foreground: 0 0% 7%;
 
-    --secondary: 252 20% 15%;
-    --secondary-foreground: 250 24% 96%;
+    --brand: 252 100% 78%;
+    --brand-foreground: 0 0% 7%;
 
-    --muted: 252 20% 13%;
-    --muted-foreground: 250 14% 70%;
+    --secondary: 60 1% 14%;
+    --secondary-foreground: 60 8% 95%;
 
-    --accent: 258 42% 20%;
-    --accent-foreground: 258 95% 90%;
+    --muted: 60 1% 14%;
+    --muted-foreground: 60 3% 65%;
 
-    --destructive: 0 72% 51%;
+    --accent: 60 2% 18%;
+    --accent-foreground: 60 8% 95%;
+
+    --destructive: 352 70% 50%;
     --destructive-foreground: 0 0% 100%;
 
-    --engaged: 173 64% 52%;
-    --engaged-foreground: 174 80% 7%;
-    --losing: 349 93% 68%;
-    --losing-foreground: 350 75% 8%;
-    --warning: 38 92% 58%;
-    --warning-foreground: 30 85% 9%;
+    --engaged: 158 61% 47%;
+    --engaged-foreground: 0 0% 7%;
+    --losing: 354 100% 71%;
+    --losing-foreground: 0 0% 7%;
+    --warning: 38 90% 61%;
+    --warning-foreground: 0 0% 7%;
 
-    --border: 252 18% 18%;
-    --input: 252 18% 26%;
-    --ring: 258 95% 74%;
+    --border: 60 2% 18%;
+    --input: 60 2% 42%;
+    --ring: 252 100% 78%;
 
-    /* Lighter than the button gradient so headline text stays readable on black. */
-    --gradient-text: linear-gradient(135deg, hsl(258 95% 76%) 0%, hsl(288 90% 72%) 55%, hsl(328 92% 70%) 100%);
-    --gradient-card: linear-gradient(180deg, hsl(252 26% 10%) 0%, hsl(252 28% 7%) 100%);
-    --shadow-glow: 0 12px 48px -12px hsl(262 90% 60% / 0.65);
-    --shadow-card: 0 1px 0 hsl(250 30% 100% / 0.04) inset, 0 12px 32px -16px hsl(0 0% 0% / 0.8);
-
-    --sidebar-background: 252 32% 5%;
-    --sidebar-foreground: 250 24% 96%;
-    --sidebar-primary: 258 95% 74%;
-    --sidebar-primary-foreground: 252 45% 9%;
-    --sidebar-accent: 258 42% 20%;
-    --sidebar-accent-foreground: 258 95% 90%;
-    --sidebar-border: 252 18% 18%;
-    --sidebar-ring: 258 95% 74%;
+    --sidebar-background: 60 2% 11%;
+    --sidebar-foreground: 60 8% 95%;
+    --sidebar-primary: 60 8% 95%;
+    --sidebar-primary-foreground: 0 0% 7%;
+    --sidebar-accent: 60 2% 18%;
+    --sidebar-accent-foreground: 60 8% 95%;
+    --sidebar-border: 60 2% 18%;
+    --sidebar-ring: 252 100% 78%;
   }
 }
 
@@ -137,13 +137,13 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    transition: background-color 0.3s ease, color 0.3s ease;
   }
 
   h1,
   h2,
   h3 {
     @apply font-display tracking-tight;
+    text-wrap: balance;
   }
 
   /* One visible focus style everywhere, including plain links. */
@@ -154,37 +154,24 @@
 }
 
 @layer components {
-  /* Sections that carry their own theme (class="dark") need their own base. */
+  /* A section that carries its own theme (class="dark") needs its own base. */
   .stage {
     @apply bg-background text-foreground;
   }
 
-  /* Spotlight glow coming down from the top of the page, like stage lights. */
-  .spotlight {
-    background-image:
-      radial-gradient(60rem 28rem at 50% -8rem, hsl(var(--primary) / 0.22), transparent 70%),
-      radial-gradient(36rem 20rem at 85% -4rem, hsl(var(--primary-glow) / 0.12), transparent 70%);
-    background-repeat: no-repeat;
+  /* Inline text link. */
+  .link {
+    @apply font-medium text-brand underline underline-offset-4 hover:no-underline;
   }
 
-  .surface {
-    @apply rounded-2xl border bg-card text-card-foreground shadow-card;
-  }
-
-  .eyebrow {
-    @apply text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground;
-  }
-
-  .text-gradient {
-    background-image: var(--gradient-text);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+  /* Small label above a figure or a field group. Plain sentence case. */
+  .label {
+    @apply text-sm font-medium text-muted-foreground;
   }
 
   /* Session codes: big, evenly spaced digits. */
   .code-digits {
-    @apply font-display font-bold tabular-nums tracking-[0.18em];
+    @apply font-display font-bold tabular-nums tracking-[0.12em];
   }
 }
 
